@@ -1,5 +1,6 @@
 // 악보 기호의 "쓰는 길". 단위는 오선의 한 칸(u). 값은 모두 직접 찍은 점이다.
 import { catmullRom } from "./util.js";
+import { diatonicIndex as pitchDiatonicIndex, parsePitch } from "./theory/pitch.js";
 
 /**
  * 높은음자리표 한 획. 좌표는 G(솔)줄 = y 0, 아래쪽이 +, 왼쪽 끝 = x 0.
@@ -30,9 +31,9 @@ export const CLEF_BOX = { w: 2.5, top: -4.35, bottom: 2.6 };
  * 맨 아랫줄(E4)이 30. 한 단계 = 반 칸.
  */
 export function diatonicIndex(name) {
-  const m = /^([A-G])(#|b)?(\d)$/.exec(name);
-  if (!m) throw new Error("음 이름을 읽을 수 없어요: " + name);
-  return "CDEFGAB".indexOf(m[1]) + 7 * Number(m[3]);
+  const pitch = parsePitch(name);
+  if (!pitch) throw new Error("음 이름을 읽을 수 없어요: " + name);
+  return pitchDiatonicIndex(pitch);
 }
 
 export function noteY(name, bottomLineY, u) {

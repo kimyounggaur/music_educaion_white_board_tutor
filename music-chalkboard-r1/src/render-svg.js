@@ -2,7 +2,7 @@
 // 선은 stroke-dasharray/offset으로 드러내고, 글씨는 글꼴 윤곽을 채운 뒤 "획을 따라 가는 가림막(mask)"로 드러낸다.
 import { toPathD } from "./util.js";
 import { chalkTileURL } from "./texture.js";
-import { HAND_FONT, fallbackFamily } from "./text-layout.js";
+import { HAND_FONT, fallbackFamily } from "./fonts.js";
 
 const NS = "http://www.w3.org/2000/svg";
 function el(name, attrs) {

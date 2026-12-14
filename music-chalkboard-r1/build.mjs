@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
-const read = path => readFileSync(resolve(root, path), 'utf8');
+const read = path => readFileSync(resolve(root, path), 'utf8').replace(/\r\n?/g, '\n');
 const pkg = JSON.parse(read('package.json'));
 const debug = process.argv.includes('--debug');
 const notices = 'Gaegu Bold\n' + read('licenses/OFL-Gaegu.txt')
@@ -29,7 +29,7 @@ const result = await build({
     },
   }],
 });
-const js = result.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
+const js = result.outputFiles[0].text.replace(/\r\n?/g, '\n').replace(/<\/script/gi, '<\\/script');
 const font = readFileSync(resolve(root, 'assets/Gaegu-Bold.woff2')).toString('base64');
 const markerFont = readFileSync(resolve(root, 'assets/LessonMarkerBrand.woff')).toString('base64');
 const fontCss = '@font-face{font-family:WhiteboardHand;src:url(data:font/woff2;base64,' + font + ') format("woff2");font-style:normal;font-weight:700;font-display:swap;}'

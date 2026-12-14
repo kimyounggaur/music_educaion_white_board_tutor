@@ -32,7 +32,7 @@ export function makeShareLink({baseUrl, scene, lesson, scenes = []}) {
   if (url.protocol !== 'https:' || url.username || url.password) throw new Error('HTTPS로 열린 앱에서 공유 링크를 만들 수 있습니다.');
   url.search = '';
   const selected = lesson ? scenes : [scene];
-  if (selected.every(item=>validateScene(item).valid && !item.deletedAt) && (!lesson || validateLesson(lesson,{sceneIds:new Set(scenes.map(item=>item.id))}).valid)) {
+  if (selected.every(item=>item && validateScene(item).valid && !item.deletedAt) && (!lesson || validateLesson(lesson,{sceneIds:new Set(scenes.map(item=>item.id))}).valid)) {
     const recommended = makeCardShareLink({baseUrl,scene,lesson,scenes});
     if (recommended) return recommended;
   }
@@ -42,6 +42,9 @@ export function makeShareLink({baseUrl, scene, lesson, scenes = []}) {
     scenes:[],
   } : {version:1, kind:'scene', scene:sceneContent(scene)};
   if (lesson) {
+    if (!Array.isArray(scenes) || scenes.some(item => !item || typeof item !== 'object')) {
+      throw new Error('수업이 참조하는 장면을 모두 확인해 주세요.');
+    }
     const byId = new Map(scenes.map(item => [item.id, item]));
     if (!validateLesson(lesson, {sceneIds:new Set(byId.keys())}).valid) {
       throw new Error('수업이 참조하는 장면을 모두 확인해 주세요.');

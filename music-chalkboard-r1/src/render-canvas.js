@@ -2,7 +2,7 @@
 // 새로 생긴 길이만큼만 도장을 더 찍으므로 매 프레임 비용이 작다. 크기가 바뀌면 처음부터 다시 찍는다.
 import { hashString, pointAt, rng } from "./util.js";
 import { chalkDabs, chalkTile } from "./texture.js";
-import { HAND_FONT, fallbackFamily } from "./text-layout.js";
+import { HAND_FONT, fallbackFamily } from "./fonts.js";
 
 export class CanvasRenderer {
   /** theme: { style, ink } , cssWidth: 화면에 보이는 가로(px) */
@@ -235,6 +235,7 @@ export class CanvasRenderer {
     for (const item of this.scene.items) {
       if (item.type === "text") this.setPart({item, si: 0}, 1);
       else item.strokes.forEach((_, si) => this.setPart({ item, si }, 1));
+      this.completeItem(item);
     }
   }
 

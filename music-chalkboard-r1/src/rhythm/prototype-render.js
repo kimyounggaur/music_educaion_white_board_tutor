@@ -20,7 +20,7 @@ export function rhythmSymbol(event,x,y,u,{stem='up',flag=true}={}){
       const points=ellipseArc(x,y,.86*u*(event.value==='h'?.9:1),.52*u,-20,0,360,0,8);shapes.push({role:'head',points,width:.2*u});
     }else line('head-filled',[[-.32,.13],[.32,-.13]],.95);
     if(event.value!=='w')line('stem',[[edge,0],[edge,dir*3.5]],.15);
-    if(flag&&['e','s'].includes(event.value))for(let index=0;index<(event.value==='s'?2:1);index++)line('flag',curve([[edge,dir*(3.5-index*.7)],[edge+dir*-.6,dir*(2.8-index*.7)],[edge+dir*-.85,dir*(2.4-index*.7)],[edge+dir*-.5,dir*(1.5-index*.7)]]),.2);
+    if(flag&&['e','s'].includes(event.value))for(let index=0;index<(event.value==='s'?2:1);index++)line('flag',curve([[edge,dir*(3.5-index*.7)],[edge+.6,dir*(2.8-index*.7)],[edge+.85,dir*(2.4-index*.7)],[edge+.5,dir*(1.5-index*.7)]]),.2);
   }
   if(event.dots===1)line('dot',[[1.2,-.25],[1.21,-.25]],.3);
   return shapes;
@@ -59,7 +59,17 @@ export function buildRhythmPrototypeScene(content,{portrait=false}={}){
   }
   for(const group of beams){const first=positions[group.eventIds[0]],last=positions[group.eventIds.at(-1)];
     items.push({role:'beam',points:[[first.x+.45*u,y-3.5*u],[last.x+.45*u,y-3.5*u]],width:.5*u});
-    group.levels.forEach((level,index)=>{if(level===2){const current=positions[group.eventIds[index]],next=positions[group.eventIds[Math.min(index+1,group.eventIds.length-1)]];items.push({role:'beam',points:[[current.x+.45*u,y-2.8*u],[next.x===current.x?current.x-.25*u:next.x+.45*u,y-2.8*u]],width:.5*u});}});
+    group.levels.forEach((level,index)=>{
+      if(level!==2)return;
+      const current=positions[group.eventIds[index]];
+      if(group.levels[index+1]===2){
+        const next=positions[group.eventIds[index+1]];
+        items.push({role:'beam',points:[[current.x+.45*u,y-2.8*u],[next.x+.45*u,y-2.8*u]],width:.5*u});
+      }else if(group.levels[index-1]!==2){
+        const dir=index===0?1:-1;
+        items.push({role:'beam',points:[[current.x+.45*u,y-2.8*u],[current.x+(.45+dir*.7)*u,y-2.8*u]],width:.5*u});
+      }
+    });
   }
   const all=content.measures.flatMap(m=>m.events);all.forEach((event,index)=>{if(!event.tie)return;const from=positions[event.id],to=positions[all[index+1].id];items.push({role:'tie',points:chaikin([[from.x,y+.8*u],[(from.x+to.x)/2,y+1.5*u],[to.x,y+.8*u]],2),width:.16*u});});
   // A final double bar uses one thin and one thick stroke.

@@ -68,7 +68,7 @@ export function resample(pts, spacing) {
   if (pts.length < 2) return pts.map((p) => p.slice());
   const cum = cumulative(pts);
   const total = cum[cum.length - 1];
-  if (total < 1e-6) return [pts[0].slice(), pts[pts.length - 1].slice()];
+  if (!Number.isFinite(total) || total < 1e-6 || !(spacing > 0)) return [pts[0].slice(), pts[pts.length - 1].slice()];
   const n = Math.max(2, Math.ceil(total / spacing) + 1);
   const out = [];
   let j = 0;

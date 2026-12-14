@@ -316,7 +316,7 @@ async function editDoc(original, isNew = false, allowTemplateChange = false, rec
     refreshNavigation();
   };
   openSceneEditor({
-    scene: doc, isNew, allowTemplateChange, preserveInitialDraft: !!recoveredDraft, fontAvailable, initialTheme:player.opts.theme,
+    scene: doc, isNew, allowTemplateChange, preserveInitialDraft: !!recoveredDraft && recoveredDraft.draftId === draftId, fontAvailable, initialTheme:player.opts.theme,
     getLayoutFeedback: checkDocumentLayout,
     onRegenerate: snapshot => new Promise(resolve => {
       createFromTopic({ source:snapshot.content.source, onResult:resolve });
@@ -459,9 +459,10 @@ function createFromTopic({unit = 'scene', source, onResult} = {}) {
         setTimeout(()=>editDoc(doc,true,false).catch(report),0);
         return;
       }
-      const result = editDoc(doc, true, false);
-      status('주제 카드로 채웠습니다. 문구와 순서를 확인해 주세요.');
-      return result;
+      return editDoc(doc, true, false).then(
+        () => status('주제 카드로 채웠습니다. 문구와 순서를 확인해 주세요.'),
+        report,
+      );
     },
     onLesson: async (result, view) => {
       if (!result.lesson) throw Error('이 주제는 한 장면으로 만들 수 있습니다.');
@@ -638,30 +639,40 @@ async function shareCurrent() {
   pauseForDialog();
   const view = openDialog(activeLesson ? '장면·수업 링크 공유' : '장면 링크 공유');
   view.content.append(paragraph('링크를 받은 사람은 담긴 내용을 볼 수 있습니다. 링크에 포함된 자료는 만료하거나 회수할 수 없습니다.'));
+  const resultBox = document.createElement('div');
+  resultBox.className = 'share-result';
   async function display(kind) {
+    view.error.textContent = '';
+    resultBox.replaceChildren();
     try {
       const options = { baseUrl: location.origin + location.pathname };
       if (kind === 'lesson') {
         options.lesson = activeLesson;
         options.scenes = await Promise.all(activeLesson.sceneIds.map(sceneById));
+        if (options.scenes.some(doc => !doc || doc.deletedAt)) {
+          throw Error('수업에 없는 장면 또는 휴지통 장면이 있습니다. 수업 구성을 확인해 주세요.');
+        }
       } else options.scene = current;
       const url = makeShareLink(options);
       const output = document.createElement('textarea');
       output.className = 'copy-data';
       output.readOnly = true;
       output.value = url;
-      view.content.append(paragraph(kind === 'lesson' ? activeLesson.title : current.title), output, makeButton('링크 복사', () => copyText(url, '링크 복사')));
+      resultBox.append(paragraph(kind === 'lesson' ? activeLesson.title : current.title), output, makeButton('링크 복사', () => copyText(url, '링크 복사')));
       output.focus();
       output.select();
     } catch (error) {
       view.error.textContent = error.message + ' 파일로 내보내 자료를 옮길 수 있습니다.';
-      view.content.append(makeButton('현재 장면 파일', () => exportScene(current)));
-      if (activeLesson) view.content.append(makeButton('수업 파일', () => exportLesson(activeLesson)));
+      resultBox.append(makeButton('현재 장면 파일', () => exportScene(current)));
+      if (activeLesson) resultBox.append(makeButton('수업 파일', () => exportLesson(activeLesson)));
     }
   }
   if (activeLesson) {
-    view.content.append(makeButton('현재 장면 링크', () => display('scene')), makeButton('수업 링크', () => display('lesson')));
-  } else await display('scene');
+    view.content.append(makeButton('현재 장면 링크', () => display('scene')), makeButton('수업 링크', () => display('lesson')), resultBox);
+  } else {
+    view.content.append(resultBox);
+    await display('scene');
+  }
 }
 
 async function openSharedLink(shared) {
@@ -674,10 +685,14 @@ async function openSharedLink(shared) {
   let index = 0;
   let sharedDialog = null;
   sharedSession = { scenes: shared.scenes, index: 0 };
-  previewReturn = () => {
+  previewReturn = ({ keepHash = false } = {}) => {
     sharedDialog?.close();
     sharedSession = null;
     previewReturn = null;
+    if (!keepHash && location.hash.startsWith('#mwb')) {
+      try { history.replaceState(null, '', location.pathname + location.search); }
+      catch { location.hash = ''; }
+    }
     byId('sceneMenu').inert = false;
     byId('returnPreview').hidden = true;
     current = original;
@@ -1162,13 +1177,13 @@ window.addEventListener('hashchange', async () => {
     if (sharedSession) previewReturn?.();
     return;
   }
-  if (document.querySelector('dialog.scene-editor[open]')) {
+  if (document.querySelector('dialog.scene-editor') || (previewReturn && !sharedSession)) {
     report(Error('편집을 마친 뒤 공유 링크를 다시 열어 주세요. 입력한 내용은 편집창에 남아 있습니다.'));
     return;
   }
   try {
     const shared = readShareLink(location.href);
-    previewReturn?.();
+    previewReturn?.({ keepHash: true });
     await openSharedLink(shared);
   } catch (error) { report(error); }
 });

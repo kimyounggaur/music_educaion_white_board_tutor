@@ -1,5 +1,5 @@
-import { scaleInKey, majorScale } from '../theory/scale.js';
-import { formatPitch, parsePitch, diatonicIndex } from '../theory/pitch.js';
+import { scaleInKey, majorScale, keySignatureAccidentals } from '../theory/scale.js';
+import { formatPitch, parsePitch, diatonicIndex, isStaffPitch } from '../theory/pitch.js';
 import { keyNameKo, letterNameKo, describeChord } from '../theory/korean.js';
 import { describeInterval } from '../theory/interval.js';
 import { diatonicChord, classifyCadence } from '../theory/chord.js';
@@ -22,12 +22,32 @@ export function buildMinorScale(options) {
   return finishSteps(scene);
 }
 
+export function intervalFromPitchOptions(key, degree = 5, presentation = 'sequential') {
+  const scale = majorScale(key.tonic, 3, 28);
+  const sigCount = Object.values(keySignatureAccidentals(key.tonic, key.mode)).filter(Boolean).length;
+  const u = Math.min(22, (936 - 64) / (4.2 + sigCount * 1.12 + degree * 2.6));
+  const options = [];
+  for (let i = 0; i + degree - 1 < scale.length; i++) {
+    const p = scale[i];
+    const upper = scale[i + degree - 1];
+    if (!isStaffPitch(p) || !isStaffPitch(upper)) continue;
+    if (presentation !== 'simultaneous') {
+      const upperY = 315 - (diatonicIndex(upper) - 30) * u / 2;
+      const top = Math.min(315 - 6 * u, upperY - 2 * u) - 1.5 * u;
+      if (top < 100) continue;
+    }
+    const name = formatPitch(p);
+    options.push({ value: name, label: name });
+  }
+  return options;
+}
+
 export function buildInterval({ key, fromPitch, degree, presentation }) {
-  const from = parsePitch(fromPitch), scale = majorScale(key.tonic, 4, 24);
+  const from = parsePitch(fromPitch), scale = majorScale(key.tonic, 3, 28);
   const start = scale.findIndex(p => formatPitch(p) === fromPitch);
-  if (!from || start < 0 || !Number.isInteger(degree) || degree < 2 || degree > 8) throw new Error('조의 음계 안에서 아래 음과 2~8도를 골라 주세요.');
+  if (!from || start < 0 || !isStaffPitch(from) || !Number.isInteger(degree) || degree < 2 || degree > 8) throw new Error('조의 음계 안에서 아래 음과 2~8도를 골라 주세요.');
   const pitches = scale.slice(start, start + degree);
-  if (pitches.length !== degree || pitches.some(p => diatonicIndex(p) > 46)) throw new Error('음정의 위 음이 도4부터 솔6까지의 범위를 벗어납니다.');
+  if (pitches.length !== degree || pitches.some(p => !isStaffPitch(p))) throw new Error('음정의 위 음이 도4부터 솔6까지의 범위를 벗어납니다.');
   const upper = pitches.at(-1), interval = describeInterval(from, upper);
   if (!interval.name) throw new Error('지원하지 않는 음정입니다.');
   const simultaneously = presentation === 'simultaneous';

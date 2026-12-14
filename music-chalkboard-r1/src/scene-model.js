@@ -229,7 +229,7 @@ function groupRequirements(scene, active) {
     previous = column;
   }
   for (const interval of Array.isArray(scene.content?.intervals) ? scene.content.intervals : []) if (isRecord(interval)) add(`interval/${interval.id}`, `note/${interval.from}`, `note/${interval.to}`);
-  if (scene.templateId === 'diagram') {
+  if (scene.templateId === 'diagram' && isRecord(scene.content)) {
     const items = Array.isArray(scene.content.items) ? scene.content.items.filter(isRecord) : [];
     for (const [index,item] of items.entries()) {
       if (scene.content.kind === 'line') add(`box/${item.id}`, 'axis');
@@ -249,7 +249,14 @@ function groupRequirements(scene, active) {
 /** Preserve the teacher's step order while synchronizing changed content groups. */
 export function reconcileSteps(scene) {
   const active = activeGroups(scene), activeSet = new Set(active), seen = new Set();
-  const columns = new Set(getColumns(scene).map(column => column?.id));
+  const columnList = getColumns(scene);
+  const columns = new Set(columnList.map(column => column?.id));
+  const noteColumn = new Map();
+  for (const column of columnList) {
+    for (const note of column?.notes ?? []) {
+      if (typeof note?.id === 'string') noteColumn.set(note.id, column.id);
+    }
+  }
   const result = (Array.isArray(scene.steps) ? scene.steps : []).map(original => {
     const current = { ...original, groupIds: (Array.isArray(original.groupIds) ? original.groupIds : []).filter(id => {
       if (!activeSet.has(id) || seen.has(id)) return false;
@@ -273,11 +280,40 @@ export function reconcileSteps(scene) {
     for (let i=0;i<result.length;i++) { const j=result[i].groupIds.indexOf(id); if(j>=0)return {step:i,index:j}; }
     return null;
   };
+  const cueUpper = id => {
+    if (scene.schemaVersion !== 2) return Infinity;
+    if (id.startsWith('note/')) {
+      const columnId = noteColumn.get(id.slice(5));
+      if (!columnId) return Infinity;
+      const idx = result.findIndex(s =>
+        (s.cue?.type === 'listen' && Array.isArray(s.cue.targets) && s.cue.targets.some(t => t?.columnId === columnId)) ||
+        (s.cue?.type === 'practice' && Array.isArray(s.cue.columnIds) && s.cue.columnIds.includes(columnId)));
+      return idx >= 0 ? idx : Infinity;
+    }
+    if (scene.templateId === 'diagram' && id.startsWith('box/')) {
+      const itemId = id.slice(4);
+      const idx = result.findIndex(s => s.cue?.type === 'listen' && Array.isArray(s.cue.items) && s.cue.items.includes(itemId));
+      return idx >= 0 ? idx : Infinity;
+    }
+    return Infinity;
+  };
   const missing = active.filter(id => !seen.has(id));
   for (const id of missing) {
-    if (id.startsWith('body/')) { result.push(step('본문', [id])); continue; }
-    if (id === 'question') { result.unshift(step('질문', [id])); continue; }
-    if (id === 'caption') { result.push(step('정리', [id])); continue; }
+    if (id.startsWith('body/')) {
+      if (result.length < 12) result.push(step('본문', [id]));
+      else (result.findLast(s => s.groupIds.some(g => g.startsWith('body/'))) ?? result.at(-1)).groupIds.push(id);
+      continue;
+    }
+    if (id === 'question') {
+      if (result.length < 12) result.unshift(step('질문', [id]));
+      else result[0].groupIds.unshift(id);
+      continue;
+    }
+    if (id === 'caption') {
+      if (result.length < 12) result.push(step('정리', [id]));
+      else result.at(-1).groupIds.push(id);
+      continue;
+    }
     const family = id.split('/')[0];
     let targetIndex = -1;
     for (let i=result.length-1;i>=0;i--) if (result[i].groupIds.some(g => g.split('/')[0] === family)) {targetIndex=i;break;}
@@ -287,9 +323,9 @@ export function reconcileSteps(scene) {
     const before = requirements(id).map(locate).filter(Boolean);
     const after = active.filter(g => requirements(g).includes(id)).map(locate).filter(Boolean);
     const lower = before.length ? Math.max(...before.map(p=>p.step)) : 0;
-    const upper = after.length ? Math.min(...after.map(p=>p.step)) : Math.max(result.length-1,0);
-    if (!result.length) { result.push(step(['staff','clef','key-signature'].includes(id)?'오선과 음자리표':'추가 내용', [id])); continue; }
-    if (targetIndex < 0) targetIndex = ['staff','clef','key-signature'].includes(id) ? 0 : result.length-1;
+    const upper = Math.min(after.length ? Math.min(...after.map(p=>p.step)) : Math.max(result.length-1,0), cueUpper(id));
+    if (!result.length) { result.push(step(['staff','clef','key-signature'].includes(family)?'오선과 음자리표':'추가 내용', [id])); continue; }
+    if (targetIndex < 0) targetIndex = ['staff','clef','key-signature'].includes(family) ? 0 : result.length-1;
     // Place newly introduced groups between their existing prerequisites and dependents.
     // Do not reorder pre-existing groups or silently repair an already invalid arrangement.
     if (lower <= upper) targetIndex=Math.max(lower,Math.min(targetIndex,upper));
@@ -485,7 +521,7 @@ export function validateNotation(scene, validate) {
       identifier(interval.id,`${path}.id`);
       if (ids.has(interval.id)) fail(path,'음정 ID가 중복되었습니다.'); ids.add(interval.id);
       if (!notes.has(interval.from) || !notes.has(interval.to) || interval.from === interval.to) fail(path,'서로 다른 두 음을 선택해 주세요.');
-      else {const all=content.columns.flatMap(col=>col.notes ?? []),a=all.find(n=>n.id===interval.from),b=all.find(n=>n.id===interval.to);const result=describeInterval(a.pitch,b.pitch);if(result.warning)warn(path,result.warning);}
+      else {const all=content.columns.flatMap(col=>(isRecord(col)&&Array.isArray(col.notes)?col.notes.filter(isRecord):[])),a=all.find(n=>n.id===interval.from),b=all.find(n=>n.id===interval.to);if(a&&b){const result=describeInterval(a.pitch,b.pitch);if(result.warning)warn(path,result.warning);}}
     }); }
   }
 }
@@ -514,20 +550,22 @@ export function validateDiagram(scene, validate) {
     if (item.sub !== undefined) str(item.sub,`${path}.sub`,12,false,false);
     if (!['main','accent'].includes(item.ink)) fail(`${path}.ink`,'올바른 강조 색상이 아닙니다.');
     if (item.level !== undefined && (!Number.isFinite(item.level) || item.level<.1 || item.level>1)) fail(`${path}.level`,'세기는 0.1~1.0입니다.');
-    if (item.tempo !== undefined && (!Number.isFinite(item.tempo) || item.tempo<40 || item.tempo>200)) fail(`${path}.tempo`,'빠르기는 40~200입니다.');
+    if (item.tempo !== undefined && (!Number.isInteger(item.tempo) || item.tempo<40 || item.tempo>200)) fail(`${path}.tempo`,'빠르기는 40~200 사이의 정수입니다.');
   });
   if (c.phrases !== undefined) {
     if (!isRecord(c.phrases) || Object.keys(c.phrases).length>7) fail('content.phrases','내장 가락 설정을 확인해 주세요.');
-    else for (const [key,value] of Object.entries(c.phrases)) if (!(c.kind === 'sequence' ? c.items.some(item=>item.label===key) : key==='all') || !DIAGRAM_PHRASE_IDS.includes(value)) fail('content.phrases','지원하는 내장 가락을 선택해 주세요.');
+    else for (const [key,value] of Object.entries(c.phrases)) if (!(c.kind === 'sequence' ? c.items.some(item=>isRecord(item)&&item.label===key) : key==='all') || !DIAGRAM_PHRASE_IDS.includes(value)) fail('content.phrases','지원하는 내장 가락을 선택해 주세요.');
   }
 }
 
 function validateCue(scene, cue, path, { fail, only }) {
   if (scene.templateId === 'diagram') {
     if (cue?.type !== 'listen' || !only(cue,['type','items'],path)) { fail(path,'도식은 듣기 활동을 사용합니다.'); return; }
-    const ids = new Set((scene.content.items ?? []).map(item=>item.id));
+    const items = isRecord(scene.content) && Array.isArray(scene.content.items) ? scene.content.items.filter(isRecord) : [];
+    const ids = new Set(items.map(item=>item.id));
+    const phrases = isRecord(scene.content?.phrases) ? scene.content.phrases : null;
     if (!Array.isArray(cue.items) || !cue.items.length || cue.items.length>32 || cue.items.some(id=>!ids.has(id))) fail(`${path}.items`,'들을 항목을 확인해 주세요.');
-    else if (cue.items.some(id=>{const item=scene.content.items.find(item=>item.id===id);return !DIAGRAM_PHRASE_IDS.includes(scene.content.phrases?.[scene.content.kind==='sequence'?item.label:'all']);})) fail(`${path}.items`,'들을 항목에 내장 가락을 지정해 주세요.');
+    else if (cue.items.some(id=>{const item=items.find(entry=>entry.id===id);return !item||!DIAGRAM_PHRASE_IDS.includes(phrases?.[scene.content.kind==='sequence'?item.label:'all']);})) fail(`${path}.items`,'들을 항목에 내장 가락을 지정해 주세요.');
     return;
   }
   const columns = new Map(getColumns(scene).filter(Boolean).map(column => [column.id, column]));

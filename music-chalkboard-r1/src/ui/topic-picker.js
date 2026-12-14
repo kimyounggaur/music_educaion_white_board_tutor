@@ -6,7 +6,7 @@ import { isStaffPitch, parsePitch } from '../theory/pitch.js';
 import { openDialog, makeButton, paragraph } from './dialog.js';
 
 const commonKeys = ['C','G','F','D','Bb','A','Eb'];
-const identity = () => globalThis.crypto.randomUUID();
+const identity = () => globalThis.crypto?.randomUUID?.() ?? `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
 /** A card produces an editable draft; generating it never mutates saved data. */
 export function openTopicPicker({unit = 'scene', source, onScene, onLesson, getLayoutFeedback, onClose} = {}) {
@@ -129,7 +129,7 @@ export function openTopicPicker({unit = 'scene', source, onScene, onLesson, getL
           const [tonic,mode] = values.key.split(':');
           values.labels = Object.values(keySignatureAccidentals(tonic,mode)).filter(Boolean).length >= 3 ? 'movable-do' : 'both';
         }
-        if (['key','form','degree'].includes(param.id)) { choose(selected,false,{...values}); conditions.querySelector(`[name="${param.id}"]`)?.focus(); }
+        if (['key','form','degree','presentation'].includes(param.id)) { choose(selected,false,{...values}); conditions.querySelector(`[name="${param.id}"]`)?.focus(); }
         else recompute();
       });
       row.append(input); conditions.append(row);

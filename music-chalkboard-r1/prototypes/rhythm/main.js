@@ -6,6 +6,7 @@ import {rhythmTimeline} from '../../src/theory/rhythm.js';
 import {createTimelineScheduler} from '../../src/rhythm/scheduler.js';
 
 const $=id=>document.getElementById(id),audio=new BoardAudio();
+document.querySelector('form')?.addEventListener('submit',event=>event.preventDefault());
 const samples={
   simple:{staff:'line',meter:{beats:4,unit:4},tempo:80,measures:[0,1].map(m=>({id:'m'+m,events:['q','e','e','q','e','e'].map((value,index)=>({id:`n${m}-${index}`,kind:'note',value}))})),show:{counts:true,strength:false,names:false}},
   compound:{staff:'line',meter:{beats:6,unit:8},tempo:80,measures:[0,1].map(m=>({id:'m'+m,events:Array.from({length:6},(_,index)=>({id:`n${m}-${index}`,kind:'note',value:'e'}))})),show:{counts:true,strength:true,names:false}},

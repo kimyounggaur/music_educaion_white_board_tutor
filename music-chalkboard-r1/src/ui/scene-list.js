@@ -14,7 +14,9 @@ export function searchScenes(scenes, query) {
     const title = normalize(scene.title);
     const tags = normalize((scene.tags || []).join(' '));
     const content = scene.content || {};
-    const body = normalize([scene.question, scene.caption, templateLabel(scene), content.chordName, ...(content.columns || []).flatMap(column => [column.teacherNote, column.legacyLabel, ...(column.notes || []).map(note => note.pitch)]),
+    const body = normalize([scene.question, scene.caption, templateLabel(scene), content.chordName, content.roman,
+      ...(Array.isArray(content.notes) ? content.notes.map(note => note?.pitch) : []),
+      ...(content.columns || []).flatMap(column => [column.teacherMemo, column.legacyName, column.legacyRoman, ...(column.notes || []).map(note => note?.pitch)]),
       ...(Array.isArray(content.blocks) ? content.blocks.map((block) => typeof block === 'string' ? block : block.text || '') : []),
       ...(Array.isArray(content.items) ? content.items.flatMap(item=>[item.label,item.sub]) : [])].join(' '));
     const all = `${title} ${tags} ${body}`;

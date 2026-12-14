@@ -421,7 +421,7 @@ export class ScenePlayer {
     this.stopFrame();
     this.drainDust();
     const listenDuration = !listen ? 0 : this.doc.templateId === 'diagram' && step.cue?.type === 'listen'
-      ? this.scheduleTimeline(buildDiagramTimeline(this.doc, step.cue))
+      ? (() => { try { return this.scheduleTimeline(buildDiagramTimeline(this.doc, step.cue)); } catch { return 0; } })()
       : this.scheduleSounds(plan.listens.map(notes => notes.map(note => note.midi)));
     if (this.completed >= this.plans.length) {
       this.state = 'completed';

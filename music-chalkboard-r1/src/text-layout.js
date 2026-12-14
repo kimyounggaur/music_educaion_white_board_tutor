@@ -1,12 +1,10 @@
 import DATA from './glyph-data.json' with { type: 'json' };
+import { HAND_FONT, fallbackFamily, isHandFontAvailable, setFontAvailability } from './fonts.js';
 
-export const HAND_FONT = 'WhiteboardHand';
-const SYSTEM_FONTS = '"Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR", sans-serif';
+export { HAND_FONT, fallbackFamily };
 const widths = new Map();
 const MAX_WIDTHS = 512;
 let canvasContext;
-let handAvailable = true;
-let fallbackAvailable = false;
 const segmenter = typeof Intl?.Segmenter === 'function' ? new Intl.Segmenter('ko', { granularity: 'grapheme' }) : null;
 const extension = /[\p{M}\u{1F3FB}-\u{1F3FF}\u{E0020}-\u{E007F}]/u;
 const regional = /[\u{1F1E6}-\u{1F1FF}]/u;
@@ -29,17 +27,12 @@ export function graphemes(text) {
 }
 
 export function setTextFontAvailability(hand, fallback = false) {
-  handAvailable = Boolean(hand);
-  fallbackAvailable = Boolean(fallback);
+  setFontAvailability(hand, fallback);
   widths.clear();
 }
 
 export function hasGlyphs(text) {
   return graphemes(text).every(ch => /^\s$/u.test(ch) || Object.hasOwn(DATA.glyphs, ch));
-}
-
-export function fallbackFamily() {
-  return fallbackAvailable ? `WhiteboardKorean, ${SYSTEM_FONTS}` : SYSTEM_FONTS;
 }
 
 export function measureFallback(text, size) {
@@ -62,7 +55,7 @@ export function measureFallback(text, size) {
 
 function tokenFor(ch, offset, size, letterSpacing, forceFallback) {
   const space = /^\s$/u.test(ch);
-  const glyph = handAvailable && !forceFallback && Object.hasOwn(DATA.glyphs, ch) ? DATA.glyphs[ch] : null;
+  const glyph = isHandFontAvailable() && !forceFallback && Object.hasOwn(DATA.glyphs, ch) ? DATA.glyphs[ch] : null;
   const fontSize = glyph ? size * 1.12 : size;
   const width = space ? 0.32 * size : glyph ? Math.max(0.1, glyph[0] / DATA.upm + letterSpacing) * fontSize : measureFallback(ch, size);
   return { ch, offset, space, glyph, fontSize, width };
@@ -86,7 +79,7 @@ function mergeFallback(tokens, size) {
 }
 
 export function measureText(text, size, forceFallback = false) {
-  if (forceFallback || !handAvailable) return measureFallback(text, size);
+  if (forceFallback || !isHandFontAvailable()) return measureFallback(text, size);
   return graphemes(text).reduce((width, ch) => width + tokenFor(ch, null, size, 0.025, false).width, 0);
 }
 

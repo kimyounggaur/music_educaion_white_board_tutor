@@ -29,6 +29,7 @@ const mainFields = {
   templateId: '장면 템플릿', content: '장면 내용', steps: '판서 순서',
   'content.notes': '구성음', 'content.columns': '오선의 열', 'content.blocks': '본문',
   'content.chordName': '화음 이름', 'content.preset': '화음 프리셋', 'content.key': '조',
+  'content.intervals': '음정 표시', 'content.items': '도식 항목', 'content.phrases': '소리 예시',
 };
 const maxLengths = { title: 40, question: 80, caption: 120 };
 const segmenter = globalThis.Intl?.Segmenter && new Intl.Segmenter('ko', { granularity: 'grapheme' });
@@ -229,7 +230,7 @@ function diagramControls(content) {
     ${command('diagram-add', '항목 추가', disabled(content.items.length >= 7))}
     ${content.kind === 'sequence' ? `<label><input type="checkbox" data-field="arrows" ${checked(content.arrows)}> 상자 사이 화살표</label>` : ''}
     ${content.kind === 'ladder' ? `<div class="ed-inline">${[['up', '점점 세게'], ['down', '점점 여리게']].map(([value, label]) => `<label><input type="checkbox" data-hairpin="${value}" ${checked(content.hairpins?.includes(value))}> ${label}</label>`).join('')}</div>` : ''}
-    <details><summary>소리 예시</summary>${phraseKeys.map(key => `<label>${key === 'all' ? '모든 항목의' : esc(key)} 가락 <select data-phrase="${esc(key)}">${optionsHtml(phraseChoices, content.phrases?.[key] || '')}</select></label>`).join('')}</details>`;
+    <details><summary>소리 예시</summary>${phraseKeys.map(key => `<label>${key === 'all' ? '모든 항목의' : esc(key)} 가락 <select data-phrase="${esc(key)}" ${pathAttr('content.phrases', '소리 예시')}>${optionsHtml(phraseChoices, content.phrases?.[key] || '')}</select></label>`).join('')}</details>`;
 }
 
 function autoKeyboard(columns) {
@@ -264,18 +265,18 @@ function cueMarkup(draft, step, index) {
   const range = autoKeyboard(columns.filter(column => selected.includes(column.id)));
   const manualRange = cue?.type === 'practice' && (!range || cue.keyboard?.from !== range.from || cue.keyboard?.to !== range.to);
   return `<details class="ed-cue" ${cue ? 'open' : ''}><summary>이 단계의 활동${cue ? ` · ${cue.type === 'listen' ? '듣기' : '건반 해보기'}` : ''}</summary>
-    <label>이 단계의 활동 <select data-cue-type="${esc(step.id)}" ${track(`cue-type/${step.id}`)}>${optionsHtml([['none', '없음'], ['listen', '듣기'], ...(!diagram ? [['practice', '건반 해보기']] : [])], cue?.type || 'none')}</select></label>
+    <label>이 단계의 활동 <select data-cue-type="${esc(step.id)}" ${track(`cue-type/${step.id}`)} ${pathAttr(`steps.${index}.cue`, `${index + 1}단계 활동`)}>${optionsHtml([['none', '없음'], ['listen', '듣기'], ...(!diagram ? [['practice', '건반 해보기']] : [])], cue?.type || 'none')}</select></label>
     ${cue ? `<p class="ed-muted">활동이 있는 단계는 판서를 마친 뒤에만 소리를 냅니다.</p>
       ${custom ? '<p class="ed-muted">지정된 순서입니다. 대상을 바꾸면 악보 순서로 바뀝니다.</p>' : ''}
-      <fieldset class="ed-cue-targets"><legend>${cue.type === 'practice' ? '정답이 될 열' : '들을 대상'}</legend>
+      <fieldset class="ed-cue-targets" tabindex="-1" ${pathAttr(`steps.${index}.cue.${diagram ? 'items' : cue.type === 'listen' ? 'targets' : 'columnIds'}`, `${index + 1}단계 ${cue.type === 'practice' ? '정답 열' : '들을 대상'}`)}><legend>${cue.type === 'practice' ? '정답이 될 열' : '들을 대상'}</legend>
         ${targets.map(([id, label]) => `<label><input type="checkbox" data-cue-target="${esc(step.id)}" value="${esc(id)}" ${checked(selected.includes(id))}> ${esc(label)}</label>`).join('') || '<p>이 단계까지 보여 준 대상이 없어요.</p>'}
       </fieldset>
-      ${cue.type === 'practice' ? `<div class="ed-inline"><label>순서 <select data-cue-order="${esc(step.id)}">${optionsHtml([['free', '자유'], ['sequential', '차례로']], cue.order)}</select></label>
+      ${cue.type === 'practice' ? `<div class="ed-inline"><label>순서 <select data-cue-order="${esc(step.id)}" ${pathAttr(`steps.${index}.cue.order`, `${index + 1}단계 해보기 순서`)}>${optionsHtml([['free', '자유'], ['sequential', '차례로']], cue.order)}</select></label>
         <label>건반 범위 <select data-cue-range="${esc(step.id)}">${optionsHtml([['auto', '자동'], ['manual', '직접']], manualRange ? 'manual' : 'auto')}</select></label></div>
         <div class="ed-inline" data-keyboard-range-row ${manualRange ? '' : 'hidden'}>
-          <label>왼쪽 흰 건반 <select data-cue-key="from" data-id="${esc(step.id)}">${keyboardPitchOptions(cue.keyboard?.from)}</select></label>
-          <label>오른쪽 흰 건반 <select data-cue-key="to" data-id="${esc(step.id)}">${keyboardPitchOptions(cue.keyboard?.to)}</select></label></div>
-        <label>건반 이름표 <select data-cue-label="${esc(step.id)}">${optionsHtml(NOTE_LABEL_MODES.filter(mode => mode !== 'count').map(mode => [mode, labelModes[mode]]), cue.keyboard?.labelMode || 'none')}</select></label>` : ''}` : ''}
+          <label>왼쪽 흰 건반 <select data-cue-key="from" data-id="${esc(step.id)}" ${pathAttr(`steps.${index}.cue.keyboard`, `${index + 1}단계 건반 범위`)}>${keyboardPitchOptions(cue.keyboard?.from)}</select></label>
+          <label>오른쪽 흰 건반 <select data-cue-key="to" data-id="${esc(step.id)}" ${pathAttr(`steps.${index}.cue.keyboard`, `${index + 1}단계 건반 범위`)}>${keyboardPitchOptions(cue.keyboard?.to)}</select></label></div>
+        <label>건반 이름표 <select data-cue-label="${esc(step.id)}" ${pathAttr(`steps.${index}.cue.keyboard.labelMode`, `${index + 1}단계 건반 이름표`)}>${optionsHtml(NOTE_LABEL_MODES.filter(mode => mode !== 'count').map(mode => [mode, labelModes[mode]]), cue.keyboard?.labelMode || 'none')}</select></label>` : ''}` : ''}
   </details>`;
 }
 
@@ -578,24 +579,27 @@ export function openSceneEditor({
   }
 
   function fieldElement(path) {
+    if (!path || path === 'steps') return null;
     const controls = all('[data-path]');
     const exact = controls.find(control => control.dataset.path === path);
     if (exact) return exact;
-    if (path === 'steps') return null;
     if (path.startsWith('tags.')) return find('#ed-tags');
+    const descendant = controls.find(control => control.dataset.path.startsWith(path + '.'));
+    if (descendant) return descendant;
     for (let ancestor = path; ancestor.includes('.');) {
       ancestor = ancestor.slice(0, ancestor.lastIndexOf('.'));
-      const specific = controls.find(control => control.dataset.path === ancestor || control.dataset.path.startsWith(ancestor + '.'));
-      if (specific) return specific;
+      if (ancestor === 'content' || ancestor === 'steps' || /^steps\.\d+$/.test(ancestor)) break;
+      const exactAncestor = controls.find(control => control.dataset.path === ancestor);
+      if (exactAncestor) return exactAncestor;
     }
-    return controls.find(control => control.dataset.path.startsWith(path + '.')) ?? null;
+    return null;
   }
 
   function feedbackSummary(selector, items) {
     const region = find(selector);
     const list = region.querySelector('ul');
     const values = items.map(({ field, message }) => {
-      const name = fieldElement(field)?.dataset.fieldLabel || mainFields[field] || '';
+      const name = mainFields[field] || fieldElement(field)?.dataset.fieldLabel || '';
       return name ? `${name} · ${message}` : message;
     });
     const existing = Array.from(list.children).map(item => item.textContent);
@@ -1146,7 +1150,14 @@ export function openSceneEditor({
       return;
     }
     if (index < 0) return;
+    const orderingViolations = doc => (validateScene(doc).errors || []).flatMap(error => {
+      const match = /^steps\.(\d+)\.(groupIds|cue\.(?:targets|items))$/.exec(error.field);
+      if (!match || !/먼저 표시|보여 주어야/.test(error.message)) return [];
+      const stepId = doc.steps[Number(match[1])]?.id ?? '';
+      return [`${stepId}:${match[2]}:${error.message}`];
+    });
     const before = copy(draft.steps);
+    const beforeViolations = new Set(orderingViolations(draft));
     let focusKey = `step-label/${id}`;
     if (action === 'step-up' || action === 'step-down') {
       if (!move(draft.steps, index, action === 'step-up' ? -1 : 1)) return;
@@ -1172,12 +1183,12 @@ export function openSceneEditor({
       draft.steps.splice(index + 1, 0, { id: stepId, label: '새 단계', groupIds: chosen, advance: 'manual', holdMs: 0, ...(cue ? { cue } : {}) });
       focusKey = `step-label/${stepId}`;
     }
-    changed({ steps: true, focusKey });
-    if (validateScene(draft).errors?.some(error => error.field.startsWith('steps'))) {
+    if (orderingViolations(draft).some(entry => !beforeViolations.has(entry))) {
       draft.steps = before;
-      changed({ steps: true, focusKey: `step-label/${id}` });
       status('선행 조건을 지키는 순서로 내용을 배치해 주세요.', true);
+      return;
     }
+    changed({ steps: true, focusKey });
   }
 
   function editInterval(action, id) {

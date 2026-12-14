@@ -1,9 +1,10 @@
 import { validateScene } from '../scene-model.js';
 import { validateLesson } from '../lesson-model.js';
 import { checkDocumentLayout } from '../scene.js';
-import { isSupportedKey, majorScale } from '../theory/scale.js';
-import { parsePitch, formatPitch, isStaffPitch } from '../theory/pitch.js';
+import { isSupportedKey } from '../theory/scale.js';
+import { parsePitch } from '../theory/pitch.js';
 import { signaturePitches } from './common.js';
+import { intervalFromPitchOptions } from './secondary.js';
 import { DIAGRAM_CARD_DEFINITIONS, generateDiagramCard } from './diagram.js';
 
 export { buildDefaultLessonCatalog } from './primary.js';
@@ -43,8 +44,7 @@ export function getCardParamOptions(cardId, paramId, options = {}) {
   if (cardId === 'minor-scale' && paramId === 'key' && ['harmonic', 'melodic'].includes(options.form)) return staffMinorOptions;
   if (cardId === 'interval' && paramId === 'fromPitch') {
     const key = typeof options.key === 'string' ? { tonic: options.key.split(':')[0], mode: options.key.split(':')[1] } : options.key ?? { tonic: 'C', mode: 'major' };
-    const scale = majorScale(key.tonic, 4, 24), degree = Number(options.degree ?? 5);
-    return scale.filter((p, i) => isStaffPitch(p) && isStaffPitch(scale[i + degree - 1])).map(p => ({ value: formatPitch(p), label: formatPitch(p) }));
+    return intervalFromPitchOptions(key, Number(options.degree ?? 5), options.presentation ?? 'sequential');
   }
   return param.options ?? [];
 }
@@ -64,6 +64,11 @@ function normalizeOptions(card, options) {
     } else if (param.options && !param.options.some(option => option.value === value)) {
       throw new Error(`${param.label} 조건을 확인해 주세요.`);
     } else if (param.type === 'pitch' && !parsePitch(value)) throw new Error(`${param.label}의 음높이를 확인해 주세요.`);
+  }
+  if (card.id === 'interval' && options.fromPitch === undefined) {
+    const candidates = intervalFromPitchOptions(result.key, result.degree, result.presentation);
+    const tonicPitch = `${result.key.tonic}4`;
+    result.fromPitch = candidates.some(c => c.value === tonicPitch) ? tonicPitch : (candidates[0]?.value ?? result.fromPitch);
   }
   if (card.id === 'names-and-solfege' && options.labels === undefined && signaturePitches(result.key).length >= 3) result.labels = 'movable-do';
   if (options.unit && !['scene', 'lesson'].includes(options.unit)) throw new Error('한 장면 또는 수업 한 묶음을 골라 주세요.');

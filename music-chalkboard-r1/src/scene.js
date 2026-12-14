@@ -4,7 +4,7 @@ import { describeInterval } from './theory/interval.js';
 import { bounds, chaikin, ellipseArc, hashString, resample, rng, wobble, cumulative } from "./util.js";
 import { CLEF_BOX, accidentalUnits, clefUnits, diatonicIndex, ledgerIndices, noteY, signatureSymbols, bracketUnits, diagramSymbolUnits } from "./symbols.js";
 import { activeGroups, columnGroupIds, getColumns } from "./scene-model.js";
-import { formatPitch, parsePitch } from "./theory/pitch.js";
+import { formatPitch, isStaffPitch, parsePitch } from "./theory/pitch.js";
 import { accidentalEvents, DEFAULT_KEY, isSupportedKey, keySignatureAccidentals } from "./theory/scale.js";
 import { describeChord, formatNoteLabel, keyNameKo } from "./theory/korean.js";
 import { fallbackFamily, fitVisibleRows, glyphUnits, layoutParagraph } from "./text-layout.js";
@@ -149,7 +149,7 @@ function mapNotation(doc, portrait, metrics) {
   const key = isSupportedKey(doc.content?.key) ? doc.content.key : DEFAULT_KEY;
   const signature = signatureSymbols(keySignatureAccidentals(key.tonic, key.mode));
   const columns = getColumns(doc).filter(col => col.notes?.length).map(col => ({
-    ...col, notes: col.notes.filter(note => parsePitch(note.pitch)),
+    ...col, notes: col.notes.filter(note => isStaffPitch(parsePitch(note.pitch))),
   })).filter(col => col.notes.length);
   const events = accidentalEvents(columns, key);
   const groups = columns.map(column => {
@@ -231,7 +231,7 @@ function mapDiagram(doc, portrait, metrics) {
 function drawDiagram(doc,diagram,put,seed) {
   const {cells,labels,kind,metrics,bottom}=diagram, c=doc.content;
   const line=(group,role,paths,ink='main')=>put(group,paths.map((pts,index)=>({type:'line',role,id:`${role}-${index}`,ink,drawDuration:role==='box'?(kind==='ladder'?.3:kind==='line'?.1:.5):undefined,strokes:[lineStroke(pts,2.4,seed+hashString(group)+index,.25)],pen:0})),group);
-  if(kind==='line') {const y=cells[0]?.y+8;line('axis','axis',[[[metrics.x0,y],[metrics.x1,y]]]);}
+  if(kind==='line') {const y=(cells[0]?.y ?? diagram.top + 137) + 8;line('axis','axis',[[[metrics.x0,y],[metrics.x1,y]]]);}
   for(const [index,cell] of cells.entries()) {
     const {item,x,y,width,height}=cell;
     if(kind==='sequence') line(`box/${item.id}`,'box',diagramSymbolUnits('box').map(path=>path.map(([px,py])=>[x+px*width,y+py*height])),item.ink);
@@ -382,7 +382,7 @@ function drawNotation(doc, portrait, metrics, notation, put, seed) {
       const ids = columnGroupIds(column);
       const chord = doc.schemaVersion === 1
         ? { name: column.legacyName ?? "", roman: column.legacyRoman ?? "" }
-        : column.kind === "dyad" ? describeInterval(notes[0].pitch, notes[1].pitch) : describeChord(column, key, doc.templateVersion === 3);
+        : column.kind === "dyad" ? (notes.length >= 2 ? describeInterval(notes[0].pitch, notes[1].pitch) : { name: "", roman: "" }) : describeChord(column, key, doc.templateVersion === 3);
       const lowest = Math.max(...spots.map(spot => spot.y));
       const highest = Math.min(...spots.map(spot => spot.y));
       const baseline = Math.max(yb + 2.85 * u, lowest + 2.65 * u);

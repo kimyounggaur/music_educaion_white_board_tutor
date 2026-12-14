@@ -35,17 +35,34 @@ export function makeButton(label, handler, className = '') {
   button.type = 'button';
   button.textContent = label;
   button.className = className;
+  let busy = false;
   button.addEventListener('click', async () => {
-    if (button.disabled) return;
-    button.disabled = true;
+    if (busy || button.disabled) return;
+    busy = true;
+    const hadFocus = document.activeElement === button;
+    const dialog = button.closest('dialog');
+    const errorEl = dialog?.querySelector('.dialog-error');
+    if (errorEl) errorEl.textContent = '';
+    let disabledByWrapper = false;
     try {
-      await handler();
+      const pending = handler();
+      if (pending && typeof pending.then === 'function') {
+        if (!button.disabled) {
+          button.disabled = true;
+          disabledByWrapper = true;
+        }
+        await pending;
+      }
     } catch (error) {
-      const target = button.closest('dialog')?.querySelector('.dialog-error');
-      if (target) target.textContent = error.message;
+      const target = dialog?.querySelector('.dialog-error');
+      if (target?.isConnected) target.textContent = error?.message || '작업을 완료하지 못했습니다.';
       else throw error;
     } finally {
-      button.disabled = false;
+      busy = false;
+      if (disabledByWrapper && button.isConnected) {
+        button.disabled = false;
+        if (hadFocus && document.activeElement === document.body) button.focus();
+      }
     }
   });
   return button;
