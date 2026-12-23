@@ -5,7 +5,7 @@ import {
   validatePackage, validateBackupSet,
 } from './scene-storage.js';
 import { splitBackupScenes } from './backup-chunks.js';
-import { parseImportedSettings } from './import-settings.js';
+import { parseImportedSettings, splitViewOptions } from './import-settings.js';
 import { openSceneEditor } from './scene-editor.js';
 import { openSceneList } from './ui/scene-list.js';
 import { confirmAction } from './ui/confirm-dialog.js';
@@ -137,6 +137,12 @@ async function remember(key, value) {
   persistQueue = persistQueue.catch(() => {}).then(() => storage.setSetting(key, value));
   try { await persistQueue; }
   catch { status('현재 화면은 열렸습니다. 마지막 선택을 기억하지 못했습니다.', { error: true }); }
+}
+
+function rememberView() {
+  const { viewOptions, writingOptions } = splitViewOptions(player.opts);
+  remember('viewOptions', viewOptions);
+  return remember('writingOptions', writingOptions);
 }
 
 async function sceneById(id) {
@@ -525,6 +531,9 @@ async function exportAll() {
   const settings = checkbox('보기·소리 설정 포함');
   const lessons = checkbox('수업 포함', true);
   view.content.append(trash.row, lessons.row, settings.row, paragraph('초안은 포함되지 않습니다. 초안 복구에서 별도로 내보낼 수 있습니다.'));
+  if (player.opts.speed === 'write' || player.opts.chalkSound === 'off') {
+    view.content.append(paragraph('판서 속도와 분필 소리 설정은 이 브라우저에만 기억되며 백업에 담기지 않습니다.'));
+  }
   const results = document.createElement('div');
   view.content.append(results);
   view.actions.prepend(makeButton('백업 파일 준비', async () => {
@@ -596,7 +605,10 @@ async function importFiles(files) {
   }
   view.actions.prepend(makeButton('새 사본으로 가져오기', async () => {
     const imported = await storage.importBundles(texts, { includeSettings: includeSettings.input.checked, builtinSceneIds });
-    if (includeSettings.input.checked && parsed.settings) applySettings(parseImportedSettings(parsed.settings).settings);
+    if (includeSettings.input.checked && parsed.settings) {
+      applySettings(parseImportedSettings(parsed.settings).settings);
+      await rememberView();
+    }
     view.close();
     searchOrder = [];
     await refreshNavigation();
@@ -912,6 +924,9 @@ function syncOptions() {
       button.setAttribute('aria-pressed', String(player.opts[segment.dataset.opt] === button.dataset.v));
     });
   });
+  const writing = player.opts.speed === 'write';
+  byId('writingNote').hidden = !writing;
+  byId('chalkSoundRow').hidden = !writing || player.opts.theme !== 'chalk' || player.opts.effects !== 'full';
   byId('soundToggle').textContent = soundEnabled ? '소리 켜짐' : '소리 꺼짐';
   byId('soundToggle').setAttribute('aria-pressed', String(soundEnabled));
 }
@@ -1033,13 +1048,13 @@ byId('playMode').onchange = event => {
 };
 byId('method').onchange = event => {
   player.setOption('method', event.target.value);
-  remember('viewOptions', player.opts);
+  rememberView();
 };
 document.querySelectorAll('.seg button').forEach(button => {
   button.onclick = () => {
     player.setOption(button.closest('.seg').dataset.opt, button.dataset.v);
     syncOptions();
-    remember('viewOptions', player.opts);
+    rememberView();
   };
 });
 document.querySelectorAll('[data-menu-target]').forEach(button => {
@@ -1143,6 +1158,7 @@ async function initialize() {
     }
     try { applySettings(parseImportedSettings(settings).settings); }
     catch { syncOptions(); status('일부 보기 설정을 기본값으로 열었습니다.'); }
+    applySettings({ viewOptions: splitViewOptions(await storage.getSetting('writingOptions')).writingOptions });
     const last = await storage.getSetting('lastSceneId');
     const lastLesson = await storage.getSetting('activeLessonId');
     activeLesson = (await allLessons()).find(lesson => lesson.id === lastLesson) || null;

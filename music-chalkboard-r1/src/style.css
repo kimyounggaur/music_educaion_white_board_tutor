@@ -258,7 +258,8 @@ select {
   padding: 5px 0;
 }
 .lab {
-  flex: 0 0 42px;
+  flex: 0 0 54px;
+  white-space: nowrap;
   font-size: 13px;
   color: var(--muted);
 }

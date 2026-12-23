@@ -2,9 +2,11 @@
 // 모든 구간은 이어져 있고 겹치지 않는다. 시간은 초 단위, 계획 시작을 0으로 한다.
 import { clamp, easeInOut, pointAt } from "./util.js";
 import { parsePitch } from "./theory/pitch.js";
+import { reachAt, warpProgress, writingSegments } from "./writing-plan.js";
 
-/** 속도별 시간표(설계서 6.7절 초기값). hop은 옮기는 시간의 배율 */
+/** 속도별 시간표(설계서 6.7절 초기값). hop은 옮기는 시간의 배율. write는 획마다 시간을 주는 판서(writing-plan.js) */
 export const SPEEDS = {
+  write: { label: "판서", writing: true, head: 0.4, ledger: 0.16, circle: 0.55, staff: 1.3, clef: 1.6, bracket:0.5, box:1.0, arrow:0.4, axis:1.1, hairpin:0.85, enter: 0.55, leave: 0.5 },
   slow: { label: "느리게", cps: 7, head: 0.3, ledger: 0.1, circle: 0.4, staff: 1.0, clef: 1.2, bracket:0.4, box:0.9, arrow:0.45, axis:0.9, hairpin:0.72, hop: 1.6, enter: 0.3, leave: 0.4 },
   normal: { label: "보통", cps: 14, head: 0.16, ledger: 0.06, circle: 0.22, staff: 0.6, clef: 0.7, bracket:0.22, box:0.5, arrow:0.25, axis:0.5, hairpin:0.4, hop: 1.0, enter: 0.25, leave: 0.35 },
   fast: { label: "빠르게", cps: 24, head: 0.1, ledger: 0.04, circle: 0.14, staff: 0.4, clef: 0.45, bracket:0.14, box:0.32, arrow:0.16, axis:0.32, hairpin:0.25, hop: 0.7, enter: 0.25, leave: 0.35 },
@@ -17,9 +19,15 @@ const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 /** 장면과 속도로 계획을 만든다 */
 export function buildPlan(scene, speedKey) {
   const sp = SPEEDS[speedKey] ?? SPEEDS.normal;
+  const outside = [scene.W + 120, scene.H + 170]; // 판 밖(오른쪽 아래)
+  const lineSeconds = (item) => Number.isFinite(item.drawDuration) && item.drawDuration > 0
+    ? item.drawDuration * sp.circle / SPEEDS.normal.circle : sp[item.role] ?? sp.circle;
+  if (sp.writing && scene.items.length) {
+    return { ...writingSegments(scene, sp, lineSeconds), speed: speedKey, sp, board: { W: scene.W, H: scene.H } };
+  }
   const segs = [];
   let t = 0;
-  let pen = [scene.W + 120, scene.H + 170]; // 판 밖(오른쪽 아래)
+  let pen = outside.slice();
   let penInk = null;
 
   const hopTime = (d) => sp.hop * clamp(0.04 + (d / scene.W) * 0.26, 0.04, 0.22);
@@ -103,19 +111,17 @@ export function buildPlan(scene, speedKey) {
       const startPt = first(item.strokes[penIdx]);
       const d = dist(pen, startPt);
       if (d > 0.5) addHop(startPt, item.ink, hopTime(d));
-      const dur = Number.isFinite(item.drawDuration) && item.drawDuration > 0
-        ? item.drawDuration * sp.circle / SPEEDS.normal.circle : sp[item.role] ?? sp.circle;
       addDraw(
         item,
         item.strokes.map((_, i) => i),
         penIdx,
-        dur,
+        lineSeconds(item),
       );
     }
   }
 
   // 마지막: 손이 나간다
-  if (scene.items[scene.items.length - 1].type !== "text") addHop([scene.W + 120, scene.H + 170], penInk, sp.leave, "leave");
+  if (scene.items[scene.items.length - 1].type !== "text") addHop(outside, penInk, sp.leave, "leave");
 
   return { segs, total: t, speed: speedKey, sp };
 }
@@ -239,6 +245,7 @@ export function segProgress(seg, t) {
   if (t <= seg.t0) return 0;
   if (t >= seg.t1) return 1;
   const lin = (t - seg.t0) / seg.dur;
+  if (seg.warp) return warpProgress(seg, lin);
   return seg.dur >= 0.12 ? easeInOut(lin) : lin;
 }
 
@@ -249,6 +256,11 @@ export function penAt(plan, seg, t) {
     const s = seg.penStroke;
     const [x, y, dx, dy] = pointAt(s.pts, s.cum, s.len * p);
     return { x, y, dx, dy, down: true, lift: 0 };
+  }
+  if (plan.sp.writing) {
+    // 판서: 획 자료가 없는 글자를 보이는 동안에는 제자리에 떠 있다
+    if (seg.type === "text") return { x: seg.at[0], y: seg.at[1], dx: 0, dy: 0, down: false, lift: 1 };
+    return reachAt(seg, clamp((t - seg.t0) / seg.dur, 0, 1));
   }
   // 옮김 / 들어옴 / 나감: 부드럽게 이동하며 떠 있다
   const [fx, fy] = seg.from;

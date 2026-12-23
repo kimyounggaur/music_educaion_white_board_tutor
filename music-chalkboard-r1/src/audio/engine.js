@@ -1,5 +1,6 @@
 // Web Audio synthesis based on commit 6804a36, src/lib/audio/engine.ts.
 import { midiToFrequency } from '../theory/pitch.js';
+import { ChalkVoice } from './chalk.js';
 
 const MAX_VOICES = 16;
 const PARTIALS = [['triangle', 1, 1], ['sine', 2, 0.32], ['sine', 3, 0.1]];
@@ -10,6 +11,7 @@ export class BoardAudio {
     this.context = null;
     this.output = null;
     this.voices = new Set();
+    this.chalk = null;
   }
 
   get status() {
@@ -35,6 +37,7 @@ export class BoardAudio {
         comp.release.value = 0.25;
         this.output.connect(comp);
         comp.connect(this.context.destination);
+        this.chalk = null;
       }
       return Promise.resolve(this.context.resume()).then(() => this.status === 'ready', () => false);
     } catch {
@@ -56,8 +59,19 @@ export class BoardAudio {
     for (const midi of pitches) {
       this.playVoice(midi, start, duration, level * 0.34 / Math.sqrt(pitches.length));
     }
+    this.chalk?.duck(start, duration);
     return true;
   }
+
+  /** 분필 소리는 처음 쓸 때 만든다. 소리를 낼 수 없으면 null */
+  chalkVoice() {
+    if (this.status !== 'ready' || !this.context.createBuffer || !this.context.createBufferSource) return null;
+    return this.chalk ??= new ChalkVoice(this.context, this.output);
+  }
+
+  chalkRub(speed) { this.chalkVoice()?.rub(speed); }
+  chalkTap(strength) { this.chalkVoice()?.tap(strength); }
+  chalkHush() { this.chalk?.hush(); }
 
   playClick({ at = this.currentTime + .005, accent = false, level = 1 } = {}) {
     if (this.status !== 'ready' || !Number.isFinite(at) || at < this.currentTime - .03 || !Number.isFinite(level) || level < 0 || level > 1) return false;
@@ -155,5 +169,6 @@ export class BoardAudio {
 
   stop() {
     for (const voice of this.voices) this.release(voice);
+    this.chalkHush();
   }
 }

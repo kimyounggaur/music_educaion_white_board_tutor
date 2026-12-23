@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
-import {exportLegacySettings, parseImportedSettings} from '../src/import-settings.js';
+import {exportLegacySettings, parseImportedSettings, splitViewOptions} from '../src/import-settings.js';
 import {createScene} from '../src/scene-model.js';
 import {makeScenePackage, openSceneStorage} from '../src/scene-storage.js';
 
@@ -23,6 +23,17 @@ assert.deepEqual(compatible.omitted,['soundEnabled','viewOptions.hand','viewOpti
 assert.deepEqual(parseImportedSettings(compatible.settings,{version:1}).settings,compatible.settings);
 assert.deepEqual(exportLegacySettings({soundEnabled:true}),{settings:null,omitted:['soundEnabled']});
 assert.throws(()=>exportLegacySettings({viewOptions:{effects:'unsupported'}}));
+
+// 판서 속도와 분필 소리는 백업 형식 밖에 둔다. 나눈 결과는 이 값을 모르는 이전 판도 그대로 읽는다.
+const everyday={theme:'chalk',hand:'auto',dust:'on',speed:'normal',method:'svg',effects:'full'};
+assert.deepEqual(splitViewOptions({...everyday,chalkSound:'on'}),{viewOptions:everyday,writingOptions:{chalkSound:'on'}});
+const {speed:_,...withoutSpeed}=everyday;
+const writing=splitViewOptions({...everyday,speed:'write',chalkSound:'off'});
+assert.deepEqual(writing,{viewOptions:withoutSpeed,writingOptions:{speed:'write',chalkSound:'off'}});
+assert.deepEqual(parseImportedSettings({viewOptions:writing.viewOptions}).settings.viewOptions,withoutSpeed);
+assert.deepEqual(splitViewOptions({speed:'warp',chalkSound:'loud',toString:'x',constructor:1}),{viewOptions:{},writingOptions:{}});
+for(const value of [null,undefined,'write',['write']]) assert.deepEqual(splitViewOptions(value),{viewOptions:{},writingOptions:{}});
+for(const value of [{viewOptions:{speed:'write'}},{viewOptions:{chalkSound:'on'}},{writingOptions:{speed:'write'}}]) assert.throws(()=>parseImportedSettings(value),undefined,'the backup contract is unchanged');
 
 const storage=await openSceneStorage();
 const initial=await storage.saveScene(createScene());

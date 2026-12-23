@@ -18,6 +18,7 @@ const viewports = [
 ];
 const modes = [
   { name: "chalk-dust", theme: "chalk", method: "svg", dust: "on" },
+  { name: "chalk-write", theme: "chalk", method: "svg", dust: "on", speed: "write" },
   { name: "chalk-clean", theme: "chalk", method: "svg", dust: "off" },
   { name: "white", theme: "white", method: "svg", dust: "on" },
   { name: "canvas", theme: "chalk", method: "canvas", dust: "on" },
@@ -49,6 +50,7 @@ async function measure(browser, viewport, mode) {
     if (mode.theme === "chalk") {
       await page.locator(`#viewMenu [data-opt="dust"] [data-v="${mode.dust}"]`).click();
     }
+    if (mode.speed) await page.locator(`#viewMenu [data-opt="speed"] [data-v="${mode.speed}"]`).click();
     await page.locator("#method").selectOption(mode.method);
     await page.keyboard.press("Escape");
     await page.locator("#toolMenu > summary").click();
