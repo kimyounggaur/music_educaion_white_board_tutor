@@ -3,6 +3,8 @@ import { buildStepPlans, collectNoteHeads, reusableGroups, segProgress, penAt } 
 import { SvgRenderer } from './render-svg.js';
 import { CanvasRenderer } from './render-canvas.js';
 import { HandLayer } from './hand.js';
+import { armPose, armTrack } from './arm-motion.js';
+import { WRITING } from './writing-plan.js';
 import { Dust } from './dust.js';
 import { paintBoard } from './texture.js';
 import { clamp } from './util.js';
@@ -41,7 +43,7 @@ export class ScenePlayer {
     Object.assign(this, {stage, frame, board, ink, onChange, audio});
     this.hand = new HandLayer(stage);
     this.dust = new Dust(dust);
-    this.opts = {theme:'chalk', hand:'auto', dust:'on', speed:'normal', method:'svg', effects:'full'};
+    this.opts = {theme:'chalk', hand:'auto', dust:'on', speed:'normal', method:'svg', effects:'full', chalkSound:'on'};
     this.mode = 'step';
     this.doc = null;
     this.state = 'ready';
@@ -87,6 +89,11 @@ export class ScenePlayer {
 
   get immediate() { return this.reduced || this.opts.effects === 'off'; }
   get dustEnabled() { return !this.immediate && this.opts.effects === 'full' && this.opts.dust === 'on' && this.opts.theme === 'chalk'; }
+  /** 분필 소리는 칠판에 판서 속도로, 효과를 모두 켜고 쓸 때만 난다 */
+  get chalkAudible() {
+    return this.opts.speed === 'write' && this.opts.theme === 'chalk' && this.opts.chalkSound === 'on'
+      && this.opts.effects === 'full' && !this.immediate && this.audioEnabled;
+  }
   get audioStatus() { return this.audioEnabled ? this.audio.status : 'off'; }
   get atStart() { return this.completed <= this.startPosition && this.phase !== 'drawing'; }
   get stepLabel() {
@@ -174,6 +181,7 @@ export class ScenePlayer {
     this.raf = 0;
     this.generation++;
     this.hand.show(false);
+    this.audio.chalkHush?.();
   }
 
   clearDust() {
@@ -221,7 +229,10 @@ export class ScenePlayer {
     this.dust.resize(w, h, this.dustEnabled);
     const penOnly = this.opts.effects === 'simple' || this.opts.hand === 'pen'
       || (this.opts.hand === 'auto' && this.scene.portrait && w < 550);
-    this.hand.configure({penKind:theme.style === 'chalk' ? 'chalk' : 'marker', mode:penOnly ? 'pen' : 'hand'});
+    this.hand.configure({
+      penKind:theme.style === 'chalk' ? 'chalk' : 'marker', mode:penOnly ? 'pen' : 'hand',
+      jointed:this.opts.speed === 'write',
+    });
     this.hand.resize(w, h);
     this.prevPen = null;
     this.drawTimelineCursor();
@@ -341,6 +352,7 @@ export class ScenePlayer {
     }
     const segment = plan.segs[this.cursor];
     for (const part of segment?.parts || []) this.renderer.setPart(part, segProgress(segment, t));
+    this.rubbed = 0;
     if (!segment || segment.noHand || !showHand) {
       this.prevPen = null;
       this.hand.show(false);
@@ -352,11 +364,26 @@ export class ScenePlayer {
     const color = THEMES[this.opts.theme].ink[segment.ink];
     this.hand.setInk(color);
     this.hand.show(true);
-    this.hand.update(x, y, pen.lift, -8 + 6 * clamp(pen.dx, -1, 1));
-    if (this.dustEnabled && pen.down && this.prevPen?.down) {
-      this.dust.trail(x, y, Math.hypot(x - this.prevPen.x, y - this.prevPen.y), color);
+    if (plan.sp.writing) this.hand.place(armPose(plan.arm ??= armTrack(plan), pen, t), k);
+    else this.hand.update(x, y, pen.lift, -8 + 6 * clamp(pen.dx, -1, 1));
+    if (pen.down && this.prevPen?.down) {
+      const moved = Math.hypot(x - this.prevPen.x, y - this.prevPen.y);
+      if (this.dustEnabled) this.dust.trail(x, y, moved, color);
+      this.rubbed = moved / k;
     }
     this.prevPen = {x, y, down:pen.down};
+  }
+
+  /** 판서: 분필이 닿는 순간의 소리와 가루, 긋는 동안의 사각거림 */
+  chalkEffects(plan, cursor, from, dt) {
+    const landed = plan.segs.slice(cursor, this.cursor + 1).findLast(segment => segment.type === 'draw' && segment.t0 > from);
+    if (landed && this.dustEnabled) {
+      const [x, y] = landed.penStroke.pts[0], k = this.stage.clientWidth / this.scene.W;
+      this.dust.burst(x * k, y * k, THEMES[this.opts.theme].ink[landed.ink], 3);
+    }
+    if (!this.chalkAudible) return;
+    if (landed) this.audio.chalkTap?.(0.6 + 0.4 * Math.abs(Math.sin(landed.t0 * 37)));
+    this.audio.chalkRub?.(dt > 0 ? this.rubbed / dt / WRITING.rate : 0);
   }
 
   begin() {
@@ -397,10 +424,11 @@ export class ScenePlayer {
         }
       } else {
         const plan = this.plans[this.completed];
-        const previous = this.elapsed;
+        const previous = this.elapsed, cursor = this.cursor;
         const count = this.visibleGroups.size;
         this.elapsed += dt;
         this.drawAt(this.elapsed, true);
+        if (plan.sp.writing) this.chalkEffects(plan, cursor, previous, dt);
         this.emitCrossedSounds(plan.events, previous, this.elapsed);
         if (this.dustEnabled) this.dust.step(dt);
         if (this.elapsed >= plan.total) {

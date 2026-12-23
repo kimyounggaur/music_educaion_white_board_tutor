@@ -4,6 +4,13 @@
 export const HAND_W = 640;
 export const HAND_H = 880;
 export const TIP = { x: 92, y: 96 };
+/** 손목 한가운데: 판서할 때 손과 소매가 여기서 이어져 따로 돈다 */
+export const WRIST = { x: 528, y: 703 };
+/** 쉬는 자세의 방향(라디안, 화면에서 시계 방향이 +): 분필 끝 → 손목, 손목 → 팔꿈치 */
+export const HAND_REST = Math.atan2(WRIST.y - TIP.y, WRIST.x - TIP.x);
+export const ARM_REST = (76 * Math.PI) / 180;
+/** 판 크기에 맞춘 손 그림의 높이. 좁은 판에서도 손이 양쪽 변보다 작게 보이도록 한다. */
+export const handHeightFor = (width, height) => Math.min(height * 0.28, width * 0.49);
 
 const f = (n) => Math.round(n * 10) / 10;
 
@@ -99,8 +106,8 @@ export function penArt(kind) {
   );
 }
 
-/** 손과 팔 전체. 펜은 따로 끼워 넣는다(가운데 자리 표시). */
-export function handArt() {
+/** 손과 팔 전체. 펜은 따로 끼워 넣는다(가운데 자리 표시). sleeved가 false면 소매 없이 손만 그린다. */
+export function handArt(sleeved = true) {
   // 펜은 끝점에서 오른쪽 아래로 뻗는다. 펜 방향 각도(도, 시계 방향이 +): 아래쪽을 0으로 본 회전
   const PEN_ROT = -32.7;
 
@@ -139,9 +146,9 @@ export function handArt() {
     // 손등 + 엄지 + 검지
     unionSolid(body, SKIN) +
     // 소매
-    solid(sleeve, SLEEVE) +
+    (sleeved ? solid(sleeve, SLEEVE) +
     `<path d="${sleeveFold1}" fill="none" stroke="${SLEEVE_D}" stroke-width="7" stroke-linecap="round"/>` +
-    `<path d="${sleeveFold2}" fill="none" stroke="${SLEEVE_D}" stroke-width="7" stroke-linecap="round" stroke-opacity=".7"/>` +
+    `<path d="${sleeveFold2}" fill="none" stroke="${SLEEVE_D}" stroke-width="7" stroke-linecap="round" stroke-opacity=".7"/>` : "") +
     // 손톱, 그늘과 빛(살짝)
     nailThumb +
     nailIndex +
@@ -149,12 +156,30 @@ export function handArt() {
     `<path d="M300 380 C330 372 352 380 368 400" fill="none" stroke="${SKIN_D}" stroke-width="6" stroke-linecap="round"/>` +
     `<path d="M318 444 C344 436 366 442 380 460" fill="none" stroke="${SKIN_D}" stroke-width="6" stroke-linecap="round"/>` +
     `<path d="M284 254 C304 264 314 278 316 294" fill="none" stroke="${SKIN_D}" stroke-width="5" stroke-linecap="round" stroke-opacity=".8"/>` +
-    `<path d="M448 650 C500 640 560 626 610 612" fill="none" stroke="${SKIN_D}" stroke-width="10" stroke-linecap="round" stroke-opacity=".55"/>` +
+    (sleeved ? `<path d="M448 650 C500 640 560 626 610 612" fill="none" stroke="${SKIN_D}" stroke-width="10" stroke-linecap="round" stroke-opacity=".55"/>` : "") +
     `</g></g>`
   );
 }
 
+/** 손목에서 따로 도는 소매. 손목이 (0,0)이고 팔은 아래(+y)로 뻗는다. 멀어질수록 옅어져 글을 가리지 않는다. */
+export const SLEEVE_BOX = { x: -200, y: -110, w: 400, h: 540 };
+export function sleeveSvg(id) {
+  const { x, y, w, h } = SLEEVE_BOX;
+  const shape = "M-118 -52 Q-122 -72 -102 -76 L106 -94 Q124 -95 126 -76 L172 430 L-176 430 Z";
+  return `<svg class="hand-svg" xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${w} ${h}" width="${w}" height="${h}" aria-hidden="true" focusable="false">` +
+    `<defs><linearGradient id="${id}-fade" gradientUnits="userSpaceOnUse" x1="0" y1="40" x2="0" y2="400">` +
+    `<stop offset="0" stop-color="white"/><stop offset="1" stop-color="black"/></linearGradient>` +
+    `<mask id="${id}" maskUnits="userSpaceOnUse" x="${x}" y="${y}" width="${w}" height="${h}">` +
+    `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#${id}-fade)"/></mask></defs>` +
+    `<g mask="url(#${id})">` +
+    solid(shape, SLEEVE) +
+    `<path d="M-116 -30 Q4 -52 124 -46" fill="none" stroke="${SLEEVE_D}" stroke-width="8" stroke-linecap="round"/>` +
+    `<path d="M-52 20 C-66 120 -80 230 -92 360" fill="none" stroke="${SLEEVE_D}" stroke-width="7" stroke-linecap="round"/>` +
+    `<path d="M42 10 C40 130 36 250 30 380" fill="none" stroke="${SLEEVE_D}" stroke-width="7" stroke-linecap="round" stroke-opacity=".7"/>` +
+    `</g></svg>`;
+}
+
 /** 손 그림 전체를 SVG 문자열로 */
-export function handSvg(penKind) {
-  return `<svg class="hand-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${HAND_W} ${HAND_H}" width="${HAND_W}" height="${HAND_H}" aria-hidden="true" focusable="false">${handArt().replace("__PEN__", penArt(penKind))}</svg>`;
+export function handSvg(penKind, sleeved = true) {
+  return `<svg class="hand-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${HAND_W} ${HAND_H}" width="${HAND_W}" height="${HAND_H}" aria-hidden="true" focusable="false">${handArt(sleeved).replace("__PEN__", penArt(penKind))}</svg>`;
 }

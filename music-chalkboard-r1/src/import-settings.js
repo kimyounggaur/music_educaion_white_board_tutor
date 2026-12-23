@@ -11,9 +11,23 @@ export const VIEW_OPTIONS = Object.freeze({
   hand: ['auto', ...VIEW_OPTIONS_V1.hand],
   effects: ['full', 'simple', 'off'],
 });
+/** 판서 속도와 분필 소리는 이 브라우저에만 따로 기억한다. viewOptions에 넣으면 이 값을 모르는
+ *  이전 판이 보기 설정과 백업 전체를 올바르지 않다고 거부하므로, 백업 형식은 그대로 둔다. */
+export const WRITING_OPTIONS = Object.freeze({ speed: ['write'], chalkSound: ['on', 'off'] });
 export const PLAY_MODES = Object.freeze(['step', 'auto', 'continuous']);
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const invalid = () => { throw new Error('백업에 올바르지 않은 보기 설정이 있습니다.'); };
+
+/** 지금의 보기 설정을 백업에도 담는 값(viewOptions)과 이 브라우저에만 두는 값(writingOptions)으로 나눈다 */
+export function splitViewOptions(options) {
+  const viewOptions = {}, writingOptions = {};
+  const allows = (table, key, value) => Object.hasOwn(table, key) && table[key].includes(value);
+  for (const [key, value] of Object.entries(record(options) ? options : {})) {
+    if (allows(WRITING_OPTIONS, key, value)) writingOptions[key] = value;
+    else if (allows(VIEW_OPTIONS, key, value)) viewOptions[key] = value;
+  }
+  return { viewOptions, writingOptions };
+}
 
 /** Return a fresh object containing only supported settings, or reject malformed input. */
 export function parseImportedSettings(input, {version = 2} = {}) {

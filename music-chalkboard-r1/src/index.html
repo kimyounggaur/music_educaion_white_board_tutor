@@ -38,7 +38,9 @@
       <div class="row"><span class="lab">손</span><div class="seg" data-opt="hand"><button type="button" data-v="auto">자동</button><button type="button" data-v="hand">손 + 펜</button><button type="button" data-v="pen">펜만</button></div></div>
       <div class="row"><span class="lab">효과</span><div class="seg" data-opt="effects"><button type="button" data-v="full">전체</button><button type="button" data-v="simple">간단</button><button type="button" data-v="off">끔</button></div></div>
       <div class="row"><span class="lab">가루</span><div class="seg" data-opt="dust"><button type="button" data-v="on">날림</button><button type="button" data-v="off">없음</button></div></div>
-      <div class="row"><span class="lab">속도</span><div class="seg" data-opt="speed"><button type="button" data-v="slow">느리게</button><button type="button" data-v="normal">보통</button><button type="button" data-v="fast">빠르게</button></div></div>
+      <div class="row"><span class="lab">속도</span><div class="seg" data-opt="speed"><button type="button" data-v="write">판서</button><button type="button" data-v="slow">느리게</button><button type="button" data-v="normal">보통</button><button type="button" data-v="fast">빠르게</button></div></div>
+      <div id="chalkSoundRow" class="row" hidden><span class="lab">분필 소리</span><div class="seg" data-opt="chalkSound"><button type="button" data-v="on">켬</button><button type="button" data-v="off">끔</button></div></div>
+      <p id="writingNote" class="note" hidden>판서는 사람이 쓰듯 한 획씩 쓰는 시험 기능입니다. 획 순서가 실제와 다를 수 있습니다.</p>
       <label for="method">선 방식</label> <select id="method"><option value="svg">벡터 선</option><option value="canvas">붓 도장</option></select>
       <label class="check-row"><input id="wakeLock" type="checkbox">수업 중 화면 켜 두기</label><p id="wakeStatus" class="note"></p>
     </section></details>
