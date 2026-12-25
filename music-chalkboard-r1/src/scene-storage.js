@@ -64,7 +64,9 @@ function assertDraft(draft) {
     const normal = value.normalize('NFC');
     return typeof Intl.Segmenter === 'function' ? [...new Intl.Segmenter('ko', {granularity:'grapheme'}).segment(normal)].length : [...normal].length;
   };
+  const countTrimmed = value => count(value.trim());
   const max = (value, limit) => typeof value === 'string' && count(value) <= limit;
+  const maxText = (value, limit) => typeof value === 'string' && countTrimmed(value) <= limit;
   const isId = value => max(value, 128);
   const sourceOk = source => required(source,['cardId','cardVersion','params']) && max(source.cardId,40) && Number.isInteger(source.cardVersion) && source.cardVersion > 0
     && isObject(source.params) && Object.keys(source.params).length <= 8 && Object.entries(source.params).every(([key,value]) => max(key,40) && (typeof value === 'boolean' || typeof value === 'number' && Number.isFinite(value) || max(value,120)));
@@ -74,8 +76,8 @@ function assertDraft(draft) {
   const notationV3 = notationV2 && form.templateVersion === 3;
   if (!required(form, [...FORM_KEYS]) || !TEMPLATE_IDS.includes(form.templateId) || !(notationV2 ? [2,3].includes(form.templateVersion) : form.templateVersion === 1))
     fail('invalid', '초안의 템플릿 또는 필드가 올바르지 않습니다.');
-  if (!max(form.title,40) || !max(form.question,80) || !max(form.caption,120)) fail('invalid', '초안의 문장이 길이 제한을 넘었습니다. 내용을 복사한 뒤 줄여 주세요.');
-  if (!Array.isArray(form.tags) || form.tags.length > 5 || form.tags.some(tag => !max(tag,12))) fail('invalid', '초안의 태그가 제한을 넘었습니다.');
+  if (!maxText(form.title,40) || !maxText(form.question,80) || !maxText(form.caption,120)) fail('invalid', '초안의 문장이 길이 제한을 넘었습니다. 내용을 복사한 뒤 줄여 주세요.');
+  if (!Array.isArray(form.tags) || form.tags.length > 5 || form.tags.some(tag => !maxText(tag,12))) fail('invalid', '초안의 태그가 제한을 넘었습니다.');
   const stepFields = ['id','label','groupIds','advance','holdMs'];
   const cueOk = cue => {
     if (cue?.type === 'listen') {
@@ -91,7 +93,7 @@ function assertDraft(draft) {
   };
   if (!Array.isArray(form.steps) || form.steps.length > 12 || form.steps.some(s =>
     !isObject(s) || !only(s,draft.editorVersion === 2 ? [...stepFields,'cue'] : stepFields)
-    || !stepFields.every(key => Object.hasOwn(s,key)) || (Object.hasOwn(s,'cue') && !cueOk(s.cue)) || !isId(s.id) || !max(s.label,24) ||
+    || !stepFields.every(key => Object.hasOwn(s,key)) || (Object.hasOwn(s,'cue') && !cueOk(s.cue)) || !isId(s.id) || !maxText(s.label,24) ||
     !Array.isArray(s.groupIds) || s.groupIds.length > 100 || s.groupIds.some(group => !max(group,256)) ||
     !['manual','auto'].includes(s.advance) || typeof s.holdMs !== 'number' || !Number.isFinite(s.holdMs)))
     fail('invalid', '초안의 단계 형식이 올바르지 않습니다.');
@@ -109,7 +111,7 @@ function assertDraft(draft) {
       && labelModes.includes(col.labelMode)
       && Array.isArray(col.highlightNoteIds) && col.highlightNoteIds.length <= 4 && col.highlightNoteIds.every(isId)
       && controls.every(key => !Object.hasOwn(col,key) || typeof col[key] === 'boolean')
-      && labels.every(key => !Object.hasOwn(col,key) || max(col[key],key === 'teacherMemo' ? 80 : 20));
+      && labels.every(key => !Object.hasOwn(col,key) || maxText(col[key],key === 'teacherMemo' ? 80 : 20));
     const extra = ['splitSignature','intervals','clef','source','scaleType','gapLabels'];
     if (!isObject(c) || !only(c,['key','columns','showGaps',...(notationV3 ? extra : [])]) || !required(c.key,['tonic','mode'])
       || !max(c.key.tonic,20) || !['major','minor'].includes(c.key.mode)
@@ -118,13 +120,13 @@ function assertDraft(draft) {
     if (notationV3 && ((Object.hasOwn(c,'splitSignature') && typeof c.splitSignature !== 'boolean')
       || (Object.hasOwn(c,'clef') && c.clef !== 'treble')
       || (Object.hasOwn(c,'scaleType') && !max(c.scaleType,30))
-      || (Object.hasOwn(c,'gapLabels') && (!Array.isArray(c.gapLabels) || c.gapLabels.length > 7 || c.gapLabels.some(value=>!max(value,12))))
+      || (Object.hasOwn(c,'gapLabels') && (!Array.isArray(c.gapLabels) || c.gapLabels.length > 7 || c.gapLabels.some(value=>!maxText(value,12))))
       || (Object.hasOwn(c,'intervals') && (!Array.isArray(c.intervals) || c.intervals.length > 4 || c.intervals.some(value=>!required(value,['id','from','to']) || !isId(value.id) || !isId(value.from) || !isId(value.to))))
       || (Object.hasOwn(c,'source') && !sourceOk(c.source)))) fail('invalid','초안의 확장 악보 내용이 올바르지 않습니다.');
   } else if (form.templateId === 'diagram') {
     if (!isObject(c) || !only(c,['kind','items','arrows','hairpins','phrases','source']) || !['sequence','ladder','line'].includes(c.kind)
       || !Array.isArray(c.items) || c.items.length > 7 || c.items.some(item=>!isObject(item) || !only(item,['id','label','sub','ink','level','tempo'])
-        || !isId(item.id) || !max(item.label,12) || (Object.hasOwn(item,'sub') && !max(item.sub,12)) || !['main','accent'].includes(item.ink)
+        || !isId(item.id) || !maxText(item.label,12) || (Object.hasOwn(item,'sub') && !maxText(item.sub,12)) || !['main','accent'].includes(item.ink)
         || ['level','tempo'].some(key=>Object.hasOwn(item,key) && (typeof item[key] !== 'number' || !Number.isFinite(item[key]))))
       || (Object.hasOwn(c,'arrows') && typeof c.arrows !== 'boolean')
       || (Object.hasOwn(c,'hairpins') && (!Array.isArray(c.hairpins) || c.hairpins.length > 2 || c.hairpins.some(value=>!['up','down'].includes(value))))
@@ -133,7 +135,7 @@ function assertDraft(draft) {
   } else if (form.templateId === 'chord-stack') {
     if (!required(c,['preset','notes','chordName','roman','emphasis']) ||
       !['custom','C-major-I','C-major-IV','C-major-V'].includes(c.preset) ||
-      (!notesOk(c.notes) || c.notes.length !== 3) || !max(c.chordName,20) || !max(c.roman,20) || typeof c.emphasis !== 'boolean')
+      (!notesOk(c.notes) || c.notes.length !== 3) || !maxText(c.chordName,20) || !maxText(c.roman,20) || typeof c.emphasis !== 'boolean')
       fail('invalid', '초안의 화음 내용이 올바르지 않습니다.');
   } else if (form.templateId === 'note-selection') {
     if (!required(c,['notes','showLabels','highlightNoteIds']) || !notesOk(c.notes) ||
@@ -142,9 +144,9 @@ function assertDraft(draft) {
       fail('invalid', '초안의 음 고르기 내용이 올바르지 않습니다.');
   } else {
     if (!required(c,['blocks']) || !Array.isArray(c.blocks) || c.blocks.length > 6 || c.blocks.some(b =>
-      !required(b,['id','text','ink']) || !isId(b.id) || !max(b.text,80) || !['main','accent'].includes(b.ink)))
+      !required(b,['id','text','ink']) || !isId(b.id) || !maxText(b.text,80) || !['main','accent'].includes(b.ink)))
       fail('invalid', '초안의 본문 형식이 올바르지 않습니다.');
-    if (c.blocks.reduce((total, block) => total + count(block.text), 0) > 360)
+    if (c.blocks.reduce((total, block) => total + countTrimmed(block.text), 0) > 360)
       fail('invalid', '초안 본문이 길이 제한을 넘었습니다.');
   }
 }
@@ -416,7 +418,14 @@ export class SceneStorage {
   }
 
   async setSetting(key, value) {
-    return transaction(this.db, ['settings'], 'readwrite', tx => { tx.objectStore('settings').put({key,value}); });
+    return this.setSettings({ [key]: value });
+  }
+
+  async setSettings(entries) {
+    return transaction(this.db, ['settings'], 'readwrite', tx => {
+      const store = tx.objectStore('settings');
+      for (const [key, value] of Object.entries(entries)) store.put({ key, value });
+    });
   }
 
   async listLessons() {
@@ -552,8 +561,11 @@ export class SceneStorage {
       sceneIds:source.sceneIds.map(id => idMap.get(id) ?? id),
     }));
     return transaction(this.db, ['scenes','lessons','meta','settings'], 'readwrite', async tx => {
-      const store = tx.objectStore('scenes'), lessonStore = tx.objectStore('lessons'), meta = tx.objectStore('meta');
-      const {records, order, orderRevision} = await readSceneRecords(tx);
+      const store = tx.objectStore('scenes'), lessonStore = tx.objectStore('lessons'), meta = tx.objectStore('meta'), settingStore = tx.objectStore('settings');
+      const [{records, order, orderRevision}, writingRecord] = await Promise.all([
+        readSceneRecords(tx),
+        Object.hasOwn(settings.viewOptions ?? {}, 'speed') ? req(settingStore.get('writingOptions')) : undefined,
+      ]);
       if (records.filter(s => !s.deletedAt).length + copies.filter(s => !s.deletedAt).length > MAX_ACTIVE_SCENES) {
         fail('limit', '가져온 후 활성 장면이 1,000개를 초과합니다.');
       }
@@ -565,7 +577,10 @@ export class SceneStorage {
         if (!records.length) meta.put({key:'firstSceneAt', value:importedAt});
         updateOrderRevision(meta, orderRevision);
       }
-      const settingStore = tx.objectStore('settings');
+      if (isObject(writingRecord?.value) && Object.hasOwn(writingRecord.value, 'speed')) {
+        const { speed: _dropped, ...rest } = writingRecord.value;
+        settingStore.put({ key: 'writingOptions', value: rest });
+      }
       for (const [key, value] of Object.entries(settings)) settingStore.put({key,value});
       return {scenes:copies, lessons};
     });

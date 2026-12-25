@@ -139,17 +139,30 @@ async function remember(key, value) {
   catch { status('현재 화면은 열렸습니다. 마지막 선택을 기억하지 못했습니다.', { error: true }); }
 }
 
+function rememberSettings(entries) {
+  if (!storage) return Promise.resolve();
+  persistQueue = persistQueue.catch(() => {}).then(() => storage.setSettings(entries));
+  return persistQueue.catch(() => {
+    status('현재 화면은 열렸습니다. 마지막 선택을 기억하지 못했습니다.', { error: true });
+  });
+}
+
 function rememberView() {
   const { viewOptions, writingOptions } = splitViewOptions(player.opts);
-  remember('viewOptions', viewOptions);
-  return remember('writingOptions', writingOptions);
+  return rememberSettings({ viewOptions, writingOptions });
+}
+
+function syncSceneHeader(doc, titleText = doc.title) {
+  byId('sceneTitle').textContent = titleText;
+  byId('sceneTitle').title = titleText;
+  byId('editScene').textContent = doc.origin === 'builtin' ? '복제해서 편집' : '내용 편집';
 }
 
 async function sceneById(id) {
   return builtinScenes.find(scene => scene.id === id) || (storage ? storage.getScene(id) : null);
 }
 
-async function openDoc(doc, { rememberSelection = true, ...playback } = {}) {
+async function openDoc(doc, { rememberSelection = true, onShown, ...playback } = {}) {
   if (!doc || doc.deletedAt) throw Error('열 수 있는 장면을 찾지 못했습니다.');
   const previous = current && { doc: current, snapshot: player.snapshot(), title: byId('sceneTitle').textContent };
   buildDocumentScene(doc, false);
@@ -157,17 +170,16 @@ async function openDoc(doc, { rememberSelection = true, ...playback } = {}) {
   try {
     current = candidate;
     player.open(candidate, playback);
-    byId('sceneTitle').textContent = candidate.title;
-    byId('sceneTitle').title = candidate.title;
-    byId('editScene').textContent = candidate.origin === 'builtin' ? '복제해서 편집' : '내용 편집';
+    syncSceneHeader(candidate);
   } catch (error) {
     if (previous) {
       current = previous.doc;
       player.restore(previous.snapshot);
-      byId('sceneTitle').textContent = previous.title;
+      syncSceneHeader(previous.doc, previous.title);
     }
     throw error;
   }
+  onShown?.();
   if (rememberSelection && !previewReturn) await remember('lastSceneId', candidate.id);
   refreshNavigation();
 }
@@ -222,32 +234,39 @@ async function refreshNavigation() {
 }
 
 async function changeScene(delta, { start = false, completed = false } = {}) {
-  const playback = { carryForward: delta > 0 && player.state === 'completed', start, completed, quiet: start || completed };
-  if (sharedSession) {
-    const next = sharedSession.index + delta;
-    if (next < 0 || next >= sharedSession.scenes.length) return;
-    const scene = sharedSession.scenes[next];
-    await openDoc(scene, { rememberSelection: false, ...playback });
-    sharedSession.index = next;
-    byId('sceneTitle').textContent = '공유 미리보기 · ' + scene.title;
-    refreshNavigation();
-    return;
+  if (navigating) return;
+  navigating = true;
+  const release = () => { navigating = false; };
+  try {
+    const playback = { carryForward: delta > 0 && player.state === 'completed', start, completed, quiet: start || completed };
+    if (sharedSession) {
+      const next = sharedSession.index + delta;
+      if (next < 0 || next >= sharedSession.scenes.length) return;
+      const scene = sharedSession.scenes[next];
+      await openDoc(scene, { rememberSelection: false, onShown: release, ...playback });
+      sharedSession.index = next;
+      byId('sceneTitle').textContent = '공유 미리보기 · ' + scene.title;
+      refreshNavigation();
+      return;
+    }
+    if (previewReturn) return;
+    const request = sceneRequest;
+    const sourceId = current?.id;
+    const { ids } = await navigation();
+    if (previewReturn || request !== sceneRequest || current?.id !== sourceId) return;
+    const index = ids.indexOf(current?.id);
+    if (index < 0) {
+      await selectScene(builtins[0].id, { lesson: null, orderedIds: [], onShown: release });
+      return;
+    }
+    if (index + delta < 0 || index + delta >= ids.length) {
+      if (activeLesson && delta > 0) status('수업의 마지막 장면입니다.');
+      return;
+    }
+    await selectScene(ids[index + delta], { onShown: release, ...playback });
+  } finally {
+    release();
   }
-  if (previewReturn) return;
-  const request = sceneRequest;
-  const sourceId = current?.id;
-  const { ids } = await navigation();
-  if (previewReturn || request !== sceneRequest || current?.id !== sourceId) return;
-  const index = ids.indexOf(current?.id);
-  if (index < 0) {
-    await selectScene(builtins[0].id, { lesson: null, orderedIds: [] });
-    return;
-  }
-  if (index + delta < 0 || index + delta >= ids.length) {
-    if (activeLesson && delta > 0) status('수업의 마지막 장면입니다.');
-    return;
-  }
-  await selectScene(ids[index + delta], playback);
 }
 
 function draftRecord(snapshot, baseRevision, isNew, draftId) {
@@ -316,8 +335,7 @@ async function editDoc(original, isNew = false, allowTemplateChange = false, rec
     searchOrder = lessonOrder;
     activeLesson = lesson;
     player.restore(lessonSnapshot);
-    byId('sceneTitle').textContent = lessonDoc.title;
-    byId('sceneTitle').title = lessonDoc.title;
+    syncSceneHeader(lessonDoc);
     returnToEditor();
     refreshNavigation();
   };
@@ -382,13 +400,13 @@ async function editDoc(original, isNew = false, allowTemplateChange = false, rec
       if (!saved) {
         current = lessonDoc;
         player.restore(lessonSnapshot);
-        byId('sceneTitle').textContent = lessonDoc.title;
+        syncSceneHeader(lessonDoc);
         searchOrder = lessonOrder;
         activeLesson = lesson;
       }
       updateDraftCount();
       refreshNavigation();
-      focusBoard();
+      if (!document.querySelector('dialog[open]')) focusBoard();
       if (saveMessage) status(saveMessage);
     },
   });
@@ -425,7 +443,10 @@ async function openList(query = '') {
       if (current?.id === scene.id) await selectScene(builtins[0].id, { lesson: null, orderedIds: [] });
       refreshNavigation();
     },
-    onRestore: scene => storage.setDeleted(scene.id, scene.revision, false),
+    onRestore: async scene => {
+      await storage.setDeleted(scene.id, scene.revision, false);
+      refreshNavigation();
+    },
     onPurge: async scene => {
       try { await storage.permanentlyDelete(scene.id, scene.revision); }
       catch (error) {
@@ -440,7 +461,11 @@ async function openList(query = '') {
       }
       refreshNavigation();
     },
-    onReorder: (ids, orderRevision) => storage.reorderScenes(ids, { expectedOrderRevision: orderRevision }),
+    onReorder: async (ids, orderRevision) => {
+      const nextRevision = await storage.reorderScenes(ids, { expectedOrderRevision: orderRevision });
+      refreshNavigation();
+      return nextRevision;
+    },
     onImport: () => byId('fileImport').click(), onExport: exportScene, onBackup: exportAll,
     onClose: () => { list = null; focusBoard(); },
   });
@@ -480,13 +505,16 @@ function createFromTopic({unit = 'scene', source, onResult} = {}) {
       }
       const saved = await storage.saveGeneratedLesson(result.scenes,result.lesson);
       onResult?.(true);
+      const openButton = makeButton('수업 열기',async()=>{
+        view.close();
+        await selectScene(saved.lesson.sceneIds[0],{lesson:saved.lesson,orderedIds:[]});
+      });
       view.content.replaceChildren(paragraph(saved.lesson.title + ' 수업을 만들었습니다 (' + saved.scenes.length + '장면).'),
-        makeButton('수업 열기',async()=>{
-          view.close();
-          await selectScene(saved.lesson.sceneIds[0],{lesson:saved.lesson,orderedIds:[]});
-        }));
+        openButton);
       view.actions.querySelector('button').hidden = true;
       updateDraftCount();
+      refreshNavigation();
+      openButton.focus();
     },
   });
 }
@@ -710,7 +738,7 @@ async function openSharedLink(shared) {
     current = original;
     searchOrder = order;
     player.restore(snapshot);
-    byId('sceneTitle').textContent = original.title;
+    syncSceneHeader(original);
     refreshNavigation();
     focusBoard();
   };
@@ -723,15 +751,37 @@ async function openSharedLink(shared) {
   const view = sharedDialog = openDialog('공유 자료');
   view.content.append(paragraph((shared.lesson?.title || current.title) + ' · ' + shared.scenes.length + '개 장면'));
   if (shared.scenes.length > 1) {
-    const previous = makeButton('앞 장면 보기', () => show(index - 1));
-    const next = makeButton('다음 장면 보기', () => show(index + 1));
+    let switching = false;
+    const go = target => {
+      if (switching || target < 0 || target >= shared.scenes.length) return;
+      switching = true;
+      previous.disabled = true;
+      next.disabled = true;
+      if (view.error.isConnected) view.error.textContent = '';
+      void show(target)
+        .catch(error => {
+          if (view.error.isConnected) view.error.textContent = error?.message || '작업을 완료하지 못했습니다.';
+        })
+        .finally(() => {
+          switching = false;
+          updateButtons();
+        });
+    };
+    const previous = makeButton('앞 장면 보기', () => go(index - 1));
+    const next = makeButton('다음 장면 보기', () => go(index + 1));
+    const updateButtons = () => {
+      previous.disabled = index <= 0;
+      next.disabled = index >= shared.scenes.length - 1;
+    };
     view.content.append(previous, next);
+    updateButtons();
     async function show(value) {
       if (value < 0 || value >= shared.scenes.length) return;
+      await openDoc(shared.scenes[value], { rememberSelection: false });
       index = value;
       sharedSession.index = index;
-      await openDoc(shared.scenes[index], { rememberSelection: false });
       byId('sceneTitle').textContent = '공유 미리보기 · ' + current.title;
+      updateButtons();
     }
   }
   view.actions.prepend(makeButton('내 장면에 사본 저장', async () => {
@@ -772,7 +822,13 @@ async function openLessonManager() {
       if (lesson.origin !== 'builtin') row.append(makeButton('수업 삭제', async () => {
         if (!await confirmAction({ title: '수업 삭제', message: '수업 목록을 삭제할까요? 구성 장면은 내 장면에 남습니다.', confirmLabel: '삭제', destructive: true })) return;
         await storage.deleteLesson(lesson.id, lesson.revision);
-        if (activeLesson?.id === lesson.id) activeLesson = null;
+        if (activeLesson?.id === lesson.id) {
+          activeLesson = null;
+          await remember('activeLessonId', null);
+          if (current) byId('sceneTitle').title = current.title;
+          player.notify();
+          refreshNavigation();
+        }
         await refresh();
       }));
       items.append(row);
@@ -851,7 +907,16 @@ async function editLesson(source, onSaved) {
   view.actions.prepend(makeButton('수업 저장', async () => {
     doc.title = title.value.trim();
     doc.grade = grade.value;
-    await storage.saveLesson(doc, { expectedRevision: source && !clone ? source.revision : null, builtinSceneIds });
+    const savedLesson = await storage.saveLesson(doc, { expectedRevision: source && !clone ? source.revision : null, builtinSceneIds });
+    if (activeLesson?.id === savedLesson.id) {
+      activeLesson = savedLesson.sceneIds.includes(current?.id) ? savedLesson : null;
+      if (!activeLesson) {
+        await remember('activeLessonId', null);
+        if (current) byId('sceneTitle').title = current.title;
+      }
+      player.notify();
+      refreshNavigation();
+    }
     view.close();
     await onSaved?.();
     status('수업을 저장했습니다.');
@@ -940,12 +1005,8 @@ async function playbackCommand(command) {
   const forwards = ['next','toggle'].includes(command) && player.state === 'completed' && position.next;
   const backwards = command === 'previous' && player.atStart && position.previous;
   if (forwards || backwards) {
-    if (navigating) return;
-    navigating = true;
-    try {
-      byId('status').textContent = '';
-      await changeScene(forwards ? 1 : -1, { start: forwards, completed: backwards });
-    } finally { navigating = false; }
+    byId('status').textContent = '';
+    await changeScene(forwards ? 1 : -1, { start: forwards, completed: backwards });
     return;
   }
   player[command]();
@@ -1102,7 +1163,9 @@ document.addEventListener('visibilitychange', () => {
 });
 
 let wakeLock = null;
+let wakeRequest = 0;
 async function requestWakeLock() {
+  const token = ++wakeRequest;
   if (!byId('wakeLock').checked || document.hidden) return;
   if (!navigator.wakeLock?.request) {
     byId('wakeStatus').textContent = '이 기기는 화면 유지 기능을 제공하지 않습니다.';
@@ -1110,15 +1173,39 @@ async function requestWakeLock() {
   }
   try {
     const acquired = await navigator.wakeLock.request('screen');
-    if (!byId('wakeLock').checked || document.hidden) { await acquired.release(); return; }
+    if (token !== wakeRequest || !byId('wakeLock').checked || document.hidden) {
+      await acquired.release();
+      return;
+    }
+    if (wakeLock && wakeLock !== acquired) {
+      const previous = wakeLock;
+      wakeLock = null;
+      await previous.release().catch(() => {});
+      if (token !== wakeRequest || !byId('wakeLock').checked || document.hidden) {
+        await acquired.release();
+        return;
+      }
+    }
     wakeLock = acquired;
     byId('wakeStatus').textContent = '수업 중 화면을 켜 둡니다.';
-    wakeLock.addEventListener('release', () => { byId('wakeStatus').textContent = '화면 유지가 해제되었습니다.'; });
-  } catch { byId('wakeStatus').textContent = '화면 유지 요청을 받지 못했습니다.'; }
+    acquired.addEventListener('release', () => {
+      if (wakeLock === acquired) {
+        wakeLock = null;
+        byId('wakeStatus').textContent = '화면 유지가 해제되었습니다.';
+      }
+    });
+  } catch {
+    if (token === wakeRequest) byId('wakeStatus').textContent = '화면 유지 요청을 받지 못했습니다.';
+  }
 }
 byId('wakeLock').onchange = async () => {
   if (byId('wakeLock').checked) await requestWakeLock();
-  else { await wakeLock?.release(); wakeLock = null; }
+  else {
+    wakeRequest++;
+    const previous = wakeLock;
+    wakeLock = null;
+    await previous?.release();
+  }
 };
 
 let resizeFrame = 0;

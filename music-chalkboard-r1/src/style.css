@@ -428,6 +428,7 @@ select {
   position: absolute;
   left: 0;
   top: 0;
+  z-index: 5;
   pointer-events: none;
   will-change: transform;
 }

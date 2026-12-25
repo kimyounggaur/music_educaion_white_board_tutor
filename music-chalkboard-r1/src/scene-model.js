@@ -39,7 +39,7 @@ export function notationTemplateVersion(scene) {
   if (!notationTemplate(scene?.templateId)) return 1;
   const c = scene.content ?? {};
   if ((c.key?.mode === 'minor' && c.key.tonic !== 'A') || c.splitSignature === true || c.intervals?.length || c.source !== undefined ||
-      c.clef === 'bass' || (c.scaleType && !['major','natural'].includes(c.scaleType)) || c.gapLabels !== undefined ||
+      c.clef === 'bass' || c.scaleType !== undefined || c.gapLabels !== undefined ||
       (Array.isArray(c.columns) ? c.columns : []).some(col => col?.kind === 'dyad' || col?.labelMode === 'count')) return 3;
   let previous;
   for (const col of Array.isArray(c.columns) ? c.columns : []) {
@@ -266,7 +266,7 @@ export function reconcileSteps(scene) {
     if (scene.schemaVersion === 2 && current.cue?.type === 'listen' && Array.isArray(current.cue.targets)) {
       const targets = current.cue.targets.filter(target => columns.has(target?.columnId));
       if (targets.length) current.cue = { ...current.cue, targets };
-      else delete current.cue;
+      else if (current.cue.targets.length) delete current.cue;
     }
     if (scene.schemaVersion === 2 && current.cue?.type === 'practice' && Array.isArray(current.cue.columnIds)) {
       // A deleted answer invalidates the entire question, instead of silently changing it.
@@ -436,7 +436,7 @@ export function validateNotation(scene, validate) {
   if (content.gapLabels !== undefined && (!Array.isArray(content.gapLabels) || content.gapLabels.length > 7 || content.gapLabels.some(label=>typeof label !== 'string' || count(label)>12))) fail('content.gapLabels','음 사이 이름을 확인해 주세요.');
   if (content.source !== undefined) validateSource(content.source, 'content.source', validate);
   if (only(content.key, ['tonic','mode'], 'content.key') && (!isSupportedKey(content.key,content.scaleType) || (!v3 && content.key.mode === 'minor' && content.key.tonic !== 'A'))) {
-    fail('content.key', '지원하는 장조 또는 가자연단음계를 선택해 주세요.');
+    fail('content.key', v3 ? '선택한 조와 음계 종류의 조합을 확인해 주세요.' : '지원하는 장조 또는 가자연단음계를 선택해 주세요.');
   }
   if (content.showGaps !== undefined && typeof content.showGaps !== 'boolean') fail('content.showGaps', '음 사이 표시 설정이 올바르지 않습니다.');
   if (!Array.isArray(content.columns) || content.columns.length < (hasKeySignature(content.key) ? 0 : 1) || content.columns.length > MAX_NOTATION_COLUMNS) {

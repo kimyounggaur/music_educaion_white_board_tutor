@@ -29,6 +29,8 @@ export class ChalkVoice {
     this.band = this.filter('bandpass', 3100, 0.8, high);
     this.loop = null;
     this.loudness = 0;
+    this.fading = new Set();
+    this.duckUntil = 0;
   }
 
   gain(value, target) {
@@ -49,7 +51,8 @@ export class ChalkVoice {
 
   /** 긋는 동안 프레임마다 부른다. speed는 사람 속도로 환산한 분필 끝의 빠르기(단위/초) */
   rub(speed) {
-    const loudness = CHALK.rub * Math.sqrt(clamp(speed / CHALK.fullSpeed, 0, 1));
+    const safeSpeed = Number.isFinite(speed) ? speed : 0;
+    const loudness = CHALK.rub * Math.sqrt(clamp(safeSpeed / CHALK.fullSpeed, 0, 1));
     if (!this.loop) {
       if (!loudness) return;
       this.startLoop();
@@ -60,6 +63,11 @@ export class ChalkVoice {
   }
 
   startLoop() {
+    const now = this.context.currentTime;
+    for (const old of [...this.fading]) {
+      for (const source of old.sources) { try { source.stop(now); } catch {} }
+      old.dispose();
+    }
     const noise = this.context.createBufferSource();
     noise.buffer = this.noise;
     noise.loop = true;
@@ -70,21 +78,22 @@ export class ChalkVoice {
     const depth = this.gain(0.25, this.chatter.gain);
     wobble.connect(depth);
     this.loop = { sources: [noise, wobble], depth };
-    for (const source of this.loop.sources) source.start(this.context.currentTime);
+    for (const source of this.loop.sources) source.start(now);
   }
 
   /** 분필이 판에 닿는 순간. strength는 0~1 */
   tap(strength = 1) {
+    const safeStrength = Number.isFinite(strength) ? clamp(strength, 0, 1) : 1;
     const ctx = this.context, now = ctx.currentTime;
     const hit = this.gain(0, this.out);
-    hit.gain.setValueAtTime(CHALK.tap * strength, now);
+    hit.gain.setValueAtTime(CHALK.tap * safeStrength, now);
     hit.gain.setTargetAtTime(0.0001, now, 0.007);
     const band = this.filter('bandpass', 1700, 1.2, hit);
     const click = ctx.createBufferSource();
     click.buffer = this.noise;
     click.connect(band);
     const body = this.gain(0, this.out);
-    body.gain.setValueAtTime(CHALK.knock * strength, now);
+    body.gain.setValueAtTime(CHALK.knock * safeStrength, now);
     body.gain.setTargetAtTime(0.0001, now, 0.012);
     const knock = ctx.createOscillator();
     knock.frequency.setValueAtTime(210, now);
@@ -99,20 +108,36 @@ export class ChalkVoice {
 
   /** 음표가 울리는 동안 뒤로 물러난다 */
   duck(start, duration) {
+    if (!Number.isFinite(start) || !Number.isFinite(duration) || duration <= 0) return;
     const volume = this.out.gain;
-    volume.cancelScheduledValues?.(start);
+    const restoreAt = Math.max(this.duckUntil, start + duration);
+    this.duckUntil = restoreAt;
+    if (typeof volume.cancelAndHoldAtTime === 'function') volume.cancelAndHoldAtTime(start);
+    else volume.cancelScheduledValues?.(start);
     volume.setTargetAtTime(CHALK.level * CHALK.under, start, 0.03);
-    volume.setTargetAtTime(CHALK.level, start + duration, 0.2);
+    volume.setTargetAtTime(CHALK.level, restoreAt, 0.2);
   }
 
   /** 손을 멈추면 바로 조용해지고, 잡음을 만드는 일도 그친다 */
   hush() {
     if (!this.loop) return;
-    const { sources, depth } = this.loop, now = this.context.currentTime;
+    const loop = this.loop, { sources, depth } = loop, now = this.context.currentTime;
     this.loop = null;
     this.loudness = 0;
+    this.rubGain.gain.cancelAndHoldAtTime?.(now);
     this.rubGain.gain.setTargetAtTime(0, now, 0.02);
-    sources[0].addEventListener('ended', () => { for (const node of [...sources, depth]) node.disconnect(); }, { once: true });
+    let disposed = false;
+    const entry = {
+      sources,
+      dispose: () => {
+        if (disposed) return;
+        disposed = true;
+        this.fading.delete(entry);
+        for (const node of [...sources, depth]) node.disconnect();
+      },
+    };
+    this.fading.add(entry);
+    sources[0].addEventListener('ended', entry.dispose, { once: true });
     for (const source of sources) source.stop(now + 0.15);
   }
 }

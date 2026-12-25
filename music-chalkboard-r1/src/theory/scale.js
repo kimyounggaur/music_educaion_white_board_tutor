@@ -90,7 +90,7 @@ export function accidentalEvents(columns, key = DEFAULT_KEY) {
     const index = diatonicIndex(pitch), last = previous.get(index), fromKey = signature[pitch.letter];
     const show = pitch.acc !== (last?.acc ?? fromKey);
     const accidental = show ? pitch.acc === 0 ? '♮' : pitch.acc === 1 ? '♯' : '♭' : null;
-    const dependency = !show ? last?.sourceNoteId ?? null : null;
+    const dependency = (!show || pitch.acc === fromKey) ? last?.sourceNoteId ?? null : null;
     events.set(note.id, { accidental, dependency });
     previous.set(index, { acc: pitch.acc, sourceNoteId: show ? note.id : last?.sourceNoteId });
   }

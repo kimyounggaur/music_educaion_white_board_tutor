@@ -146,7 +146,7 @@ export function openSceneList(options) {
     if (composing || event.isComposing) return;
     if (event.key === 'ArrowDown' || event.key === 'Enter') { clearTimeout(timer); render(); }
     if (event.key === 'ArrowDown') { const first = list.querySelector('button'); if (first) { event.preventDefault(); first.focus(); } }
-    if (event.key === 'Enter') { const first = list.querySelector('button'); if (first) { event.preventDefault(); first.click(); } }
+    if (event.key === 'Enter' && tab !== 'trash') { const first = list.querySelector('button'); if (first) { event.preventDefault(); first.click(); } }
   });
   sort.addEventListener('change', render);
   dialog.showModal(); search.focus(); refresh();
@@ -156,5 +156,19 @@ export function openSceneList(options) {
 function button(label, handler, className = '') {
   const element = document.createElement('button'); element.type = 'button'; element.textContent = label;
   if (className) element.className = className;
-  element.addEventListener('click', handler); return element;
+  let busy = false;
+  element.addEventListener('click', () => {
+    if (busy || element.disabled) return;
+    const pending = handler();
+    if (pending && typeof pending.then === 'function') {
+      busy = true;
+      element.disabled = true;
+      const done = () => {
+        busy = false;
+        if (element.isConnected) element.disabled = false;
+      };
+      pending.then(done, done);
+    }
+  });
+  return element;
 }

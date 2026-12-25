@@ -21,10 +21,8 @@ export class HandLayer {
     this.jointed = false;
     this.penKind = "chalk";
     this.visible = false;
-    this.angle = -8;
     this.scale = 0.3;
     this.inkColor = "#f3efe3";
-    this.last = { x: -999, y: -999, a: 0, lift: 0 };
     this.maskId = `hand-sleeve-${++nextMaskId}`;
     this.root.style.visibility = "hidden";
     this.sleeve.style.visibility = "hidden";
@@ -56,6 +54,11 @@ export class HandLayer {
     }
     this.root.classList.toggle("pen-only", mode === "pen");
     this.shadow.classList.toggle("pen-only", mode === "pen");
+    if (updateArt && this.cssW) this.applySize();
+    if (this.visible) {
+      this.sleeve.style.visibility = this.jointed && this.mode !== "pen" ? "visible" : "hidden";
+      this.shadow.style.visibility = this.mode === "pen" ? "hidden" : "visible";
+    }
   }
 
   setInk(color) {
