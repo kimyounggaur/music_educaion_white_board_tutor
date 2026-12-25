@@ -72,7 +72,7 @@ export class SvgRenderer {
       "font-family": item.fontFamily ?? fallbackFamily(), "font-size": item.size, "font-weight": "400", "clip-path": `url(#${id})` });
     node.textContent = item.text;
     g.appendChild(node);
-    this.nodes.set(item.index, { kind: "text", node, rect, item });
+    this.nodes.set(item.index, { kind: "text", node, rect, clip, item });
   }
 
   buildLine(g, item) {
@@ -179,9 +179,13 @@ export class SvgRenderer {
   /** 항목의 모든 획이 끝났을 때 */
   completeItem(item) {
     const n = this.nodes.get(item.index);
-    if (n && n.kind === "glyph") {
+    if (!n) return;
+    if (n.kind === "glyph") {
       n.group.removeAttribute("mask");
       n.mask.remove();
+    } else if (n.kind === "text") {
+      n.node.removeAttribute("clip-path");
+      n.clip.remove();
     }
   }
 

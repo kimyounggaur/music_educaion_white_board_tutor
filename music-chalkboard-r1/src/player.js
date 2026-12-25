@@ -359,7 +359,7 @@ export class ScenePlayer {
       return;
     }
     const pen = penAt(plan, segment, t);
-    const k = this.stage.clientWidth / this.scene.W;
+    const k = (this.stage.clientWidth || this.scene.W) / this.scene.W;
     const x = pen.x * k, y = pen.y * k;
     const color = THEMES[this.opts.theme].ink[segment.ink];
     this.hand.setInk(color);
@@ -367,18 +367,18 @@ export class ScenePlayer {
     if (plan.sp.writing) this.hand.place(armPose(plan.arm ??= armTrack(plan), pen, t), k);
     else this.hand.update(x, y, pen.lift, -8 + 6 * clamp(pen.dx, -1, 1));
     if (pen.down && this.prevPen?.down) {
-      const moved = Math.hypot(x - this.prevPen.x, y - this.prevPen.y);
-      if (this.dustEnabled) this.dust.trail(x, y, moved, color);
-      this.rubbed = moved / k;
+      const movedBoard = Math.hypot(pen.x - this.prevPen.bx, pen.y - this.prevPen.by);
+      if (this.dustEnabled) this.dust.trail(x, y, movedBoard * k, color);
+      this.rubbed = movedBoard;
     }
-    this.prevPen = {x, y, down:pen.down};
+    this.prevPen = { x, y, bx: pen.x, by: pen.y, down: pen.down };
   }
 
   /** 판서: 분필이 닿는 순간의 소리와 가루, 긋는 동안의 사각거림 */
   chalkEffects(plan, cursor, from, dt) {
     const landed = plan.segs.slice(cursor, this.cursor + 1).findLast(segment => segment.type === 'draw' && segment.t0 > from);
     if (landed && this.dustEnabled) {
-      const [x, y] = landed.penStroke.pts[0], k = this.stage.clientWidth / this.scene.W;
+      const [x, y] = landed.penStroke.pts[0], k = (this.stage.clientWidth || this.scene.W) / this.scene.W;
       this.dust.burst(x * k, y * k, THEMES[this.opts.theme].ink[landed.ink], 3);
     }
     if (!this.chalkAudible) return;
@@ -629,6 +629,7 @@ export class ScenePlayer {
       }
     }
     match ||= segments.find(seg => seg.item?.seedId === location.id && (seg.parts?.[0]?.si ?? 0) === location.part);
+    match ||= segments.find(seg => seg.item?.seedId === location.id);
     match ||= segments.find(seg => seg.item?.groupId === location.group);
     if (match) {
       this.elapsed = match.t0 + location.ratio * match.dur;

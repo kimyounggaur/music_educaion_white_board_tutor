@@ -29,6 +29,7 @@ export class CanvasRenderer {
     this.ctx = this.canvas.getContext("2d");
     this.dabs = {};
     this.textTiles = {};
+    this.patterns = new WeakMap();
     if (this.chalk) {
       let seed = 21;
       for (const ink of ["main", "accent", "dim"]) {
@@ -46,9 +47,9 @@ export class CanvasRenderer {
   resize(cssWidth) {
     const dpr = Math.min(globalThis.devicePixelRatio || 1, this.dprMax);
     const w = Math.max(1, Math.round(cssWidth * dpr));
-    const h = Math.max(1, Math.round((cssWidth * this.scene.H) / this.scene.W) * dpr);
+    const h = Math.max(1, Math.round(((cssWidth * this.scene.H) / this.scene.W) * dpr));
     this.canvas.width = w;
-    this.canvas.height = Math.round(h);
+    this.canvas.height = h;
     this.scale = this.canvas.width / this.scene.W;
     this.ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
     // 이미 그린 만큼 다시 찍는다
@@ -146,11 +147,22 @@ export class CanvasRenderer {
     st.T = Math.max(st.T, targetLen);
   }
 
+  patternFor(ctx, ink) {
+    const tile = this.textTiles[ink];
+    if (!tile) return null;
+    let map = this.patterns.get(ctx);
+    if (!map) {
+      map = new Map();
+      this.patterns.set(ctx, map);
+    }
+    if (!map.has(ink)) map.set(ink, ctx.createPattern(tile, "repeat"));
+    return map.get(ink);
+  }
+
   drawGlyph(ctx, item) {
     ctx.save();
     ctx.transform(...item.fontTransform);
-    const tile = this.textTiles[item.ink];
-    ctx.fillStyle = (tile && ctx.createPattern(tile, "repeat")) || this.theme.ink[item.ink];
+    ctx.fillStyle = this.patternFor(ctx, item.ink) || this.theme.ink[item.ink];
     ctx.font = `700 ${item.size}px ${HAND_FONT}`;
     ctx.textBaseline = "alphabetic";
     ctx.fillText(item.ch, 0, 0);

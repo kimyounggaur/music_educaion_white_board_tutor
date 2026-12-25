@@ -215,14 +215,20 @@ function textControls(blocks) {
 
 const diagramKinds = [['sequence', '차례 상자'], ['ladder', '계단'], ['line', '줄 세우기']];
 const phraseChoices = [['', '듣기 예시 없음'], ...DIAGRAM_PHRASE_IDS.map((id,index) => [id, index < 3 ? `가락 ${'ABC'[index]}` : `변주 가락 ${index - 2}`])];
+function diagramPhraseControls(content) {
+  const phraseKeys = content.kind === 'sequence'
+    ? [...new Set(content.items.map(item => item.label).filter(label => label.trim()))]
+    : ['all'];
+  return phraseKeys.map(key => `<label>${key === 'all' ? '모든 항목의' : esc(key)} 가락 <select data-phrase="${esc(key)}" ${pathAttr('content.phrases', '소리 예시')}>${optionsHtml(phraseChoices, content.phrases?.[key] || '')}</select></label>`).join('');
+}
+
 function diagramControls(content) {
-  const phraseKeys = content.kind === 'sequence' ? [...new Set(content.items.map(item => item.label))] : ['all'];
   return `<label>꼴 <select data-field="diagramKind">${optionsHtml(diagramKinds, content.kind)}</select></label>
     <div class="ed-list">${content.items.map((item, index, items) => `<fieldset class="ed-card" data-diagram-item="${esc(item.id)}">
       <legend>${index + 1}번째 항목</legend>
-      <label>글자 <input data-diagram-text="label" data-id="${esc(item.id)}" ${pathAttr(`content.items.${index}.label`, `${index + 1}번째 글자`)} value="${esc(item.label)}"></label>
-      <label>아래 글자 <input data-diagram-text="sub" data-id="${esc(item.id)}" ${pathAttr(`content.items.${index}.sub`, `${index + 1}번째 아래 글자`)} value="${esc(item.sub)}"></label>
-      <label>색 <select data-diagram-value="ink" data-id="${esc(item.id)}">${optionsHtml([['main', '기본색'], ['accent', '강조색']], item.ink)}</select></label>
+      <label>글자 <input data-diagram-text="label" data-id="${esc(item.id)}" ${track(`diagram-label/${item.id}`)} ${pathAttr(`content.items.${index}.label`, `${index + 1}번째 글자`)} value="${esc(item.label)}"></label>
+      <label>아래 글자 <input data-diagram-text="sub" data-id="${esc(item.id)}" ${track(`diagram-sub/${item.id}`)} ${pathAttr(`content.items.${index}.sub`, `${index + 1}번째 아래 글자`)} value="${esc(item.sub)}"></label>
+      <label>색 <select data-diagram-value="ink" data-id="${esc(item.id)}" ${track(`diagram-ink/${item.id}`)}>${optionsHtml([['main', '기본색'], ['accent', '강조색']], item.ink)}</select></label>
       ${content.kind === 'ladder' ? `<label>${index + 1}번째 세기</label>${slider('level',item.level ?? .6,.1,1,.05,`data-diagram-text="level" data-id="${esc(item.id)}" aria-label="${index + 1}번째 세기" ${pathAttr(`content.items.${index}.level`, '듣기 세기')}`)}` : ''}
       ${content.kind === 'line' ? `<label>${index + 1}번째 빠르기</label>${slider('tempo',item.tempo ?? 96,40,200,1,`data-diagram-text="tempo" data-id="${esc(item.id)}" aria-label="${index + 1}번째 빠르기" ${pathAttr(`content.items.${index}.tempo`, '듣기 빠르기')}`)}` : ''}
       <div class="ed-inline">${moveButtons('diagram', item, index, items.length, 2, `${index + 1}번째 항목`)}</div>
@@ -230,7 +236,7 @@ function diagramControls(content) {
     ${command('diagram-add', '항목 추가', disabled(content.items.length >= 7))}
     ${content.kind === 'sequence' ? `<label><input type="checkbox" data-field="arrows" ${checked(content.arrows)}> 상자 사이 화살표</label>` : ''}
     ${content.kind === 'ladder' ? `<div class="ed-inline">${[['up', '점점 세게'], ['down', '점점 여리게']].map(([value, label]) => `<label><input type="checkbox" data-hairpin="${value}" ${checked(content.hairpins?.includes(value))}> ${label}</label>`).join('')}</div>` : ''}
-    <details><summary>소리 예시</summary>${phraseKeys.map(key => `<label>${key === 'all' ? '모든 항목의' : esc(key)} 가락 <select data-phrase="${esc(key)}" ${pathAttr('content.phrases', '소리 예시')}>${optionsHtml(phraseChoices, content.phrases?.[key] || '')}</select></label>`).join('')}</details>`;
+    <details><summary>소리 예시</summary><div class="ed-diagram-phrases">${diagramPhraseControls(content)}</div></details>`;
 }
 
 function autoKeyboard(columns) {
@@ -463,6 +469,7 @@ export function openSceneEditor({
   let cleanupRequired = false, autosaveQueued = false, autosaveVersion = 0;
   let disabledControls = null;
   let previewThrough = null, previewPortrait = false, previewTheme = initialTheme === 'white' ? 'white' : 'chalk', previewKey = '';
+  const pendingDiagramPhrases = new Map();
   const restoreBaselineDraft = () => preserveInitialDraft && onDraft ? onDraft(copy(original)) : onDiscard?.(copy(draft));
 
   function status(message, error = false) {
@@ -814,13 +821,29 @@ export function openSceneEditor({
       const item = draft.content.items.find(item => item.id === control.dataset.id);
       const previous = item[field];
       item[field] = ['level', 'tempo'].includes(field) ? Number(control.value) : control.value;
-      if (field === 'label' && content.kind === 'sequence' && content.phrases?.[previous] && previous !== item.label) {
-        if (!content.phrases[item.label]) content.phrases[item.label] = content.phrases[previous];
-        if (!content.items.some(other => other.label === previous)) delete content.phrases[previous];
+      if (field === 'label' && content.kind === 'sequence' && previous !== item.label) {
+        const carried = (previous.trim() && content.phrases?.[previous]) || pendingDiagramPhrases.get(item.id) || '';
+        if (!item.label.trim()) {
+          if (carried) pendingDiagramPhrases.set(item.id, carried);
+        } else {
+          if (carried && !content.phrases?.[item.label]) {
+            (content.phrases ||= {})[item.label] = carried;
+          }
+          pendingDiagramPhrases.delete(item.id);
+        }
+        if (previous.trim() && content.phrases?.[previous] && !content.items.some(other => other.label === previous)) {
+          delete content.phrases[previous];
+        }
+        if (content.phrases && !Object.keys(content.phrases).length) delete content.phrases;
       }
     }
     else return false;
     return true;
+  }
+
+  function refreshDiagramPhrases() {
+    const phrasesEl = find('.ed-diagram-phrases');
+    if (phrasesEl) phrasesEl.innerHTML = diagramPhraseControls(draft.content);
   }
 
   function refreshGroups() {
@@ -833,6 +856,7 @@ export function openSceneEditor({
 
   function textInput(control) {
     if (!update(control)) return;
+    if (control.dataset.diagramText === 'label') refreshDiagramPhrases();
     syncRangeReadouts();
     const needsSteps = ['question', 'caption', 'chordName'].includes(control.dataset.field) && syncSteps();
     if (needsSteps) renderSteps();
@@ -869,7 +893,7 @@ export function openSceneEditor({
     clearTimeout(reviewTimer);
     dialog.close();
     dialog.remove();
-    if (opener?.isConnected && !opener.closest('details:not([open])')) opener.focus();
+    if (!document.querySelector('dialog[open]') && opener?.isConnected && !opener.closest('details:not([open])')) opener.focus();
     onClose?.(result);
   }
 
@@ -960,6 +984,7 @@ export function openSceneEditor({
       changed();
     } else if (field === 'diagramKind') {
       content.kind = control.value;
+      pendingDiagramPhrases.clear();
       delete content.arrows; delete content.hairpins; delete content.phrases;
       if (content.kind === 'sequence') content.arrows = true;
       for (const item of content.items) {
@@ -970,7 +995,8 @@ export function openSceneEditor({
       changed({ template: true, steps: true });
     } else if (control.dataset.diagramText) {
       update(control);
-      changed({ template: control.dataset.diagramText === 'label', steps: true });
+      if (control.dataset.diagramText === 'label') refreshDiagramPhrases();
+      changed({ steps: true });
     } else if (control.dataset.diagramValue) {
       content.items.find(item => item.id === control.dataset.id)[control.dataset.diagramValue] = control.value;
       changed();
@@ -1037,9 +1063,9 @@ export function openSceneEditor({
       else step.cue = { type: 'practice', order: 'free', columnIds: visible.map(column => column.id), keyboard: { ...(autoKeyboard(visible) || { from: 'C4', to: 'C5' }), labelMode: 'none' } };
       if (step.cue && !(step.cue.items || step.cue.targets || step.cue.columnIds)?.length) {
         delete step.cue; control.value = 'none';
-        status('이 단계까지 보여 준 음이나 항목이 있어야 활동을 넣을 수 있어요.', true); return;
+        status('이 단계까지 보여 준 음이나 항목이 있어야 활동을 넣을 수 있어요.', true); return false;
       }
-    } else if (!step.cue) return;
+    } else if (!step.cue) return false;
     else if (control.dataset.cueTarget) {
       const ids = all('[data-cue-target]').filter(input => input.dataset.cueTarget === step.id && input.checked).map(input => input.value);
       if (diagram) step.cue.items = draft.content.items.filter(item => ids.includes(item.id)).map(item => item.id);
@@ -1060,10 +1086,11 @@ export function openSceneEditor({
         else status('정답 음을 두 옥타브 이하의 건반 범위에 넣을 수 없어요.', true);
       } else {
         control.closest('.ed-cue').querySelector('[data-keyboard-range-row]').hidden = false;
-        scheduleDraft(); refresh(); return;
+        scheduleDraft(); refresh(); return true;
       }
     }
     changed({ steps: true, focusKey: `cue-type/${step.id}` });
+    return true;
   }
 
   function exerciseEdit(action, id) {
@@ -1132,7 +1159,9 @@ export function openSceneEditor({
       if (draft.steps.length >= 12) { status('단계는 최대 12개까지 만들 수 있어요.', true); return; }
       const stepId = newId('s');
       draft.steps.push({ id: stepId, label: action === 'step-add-listen' ? '소리 듣기' : '건반에서 눌러 보세요', groupIds: [], advance: 'manual', holdMs: 0 });
-      editCue({ dataset: { cueType: stepId }, value: action === 'step-add-listen' ? 'listen' : 'practice' });
+      if (editCue({ dataset: { cueType: stepId }, value: action === 'step-add-listen' ? 'listen' : 'practice' }) === false) {
+        draft.steps.pop();
+      }
       return;
     }
     if (action === 'reset-steps') {
@@ -1209,6 +1238,7 @@ export function openSceneEditor({
     if (action === 'diagram-add' && items.length < 7) items.push({ id: newId('b'), label: draft.content.kind === 'sequence' ? 'A' : '새 항목', sub: '', ink: 'main', ...(draft.content.kind === 'ladder' ? { level: 0.6 } : draft.content.kind === 'line' ? { tempo: 96 } : {}) });
     else if (action === 'diagram-remove' && items.length > 2 && index >= 0) {
       const [removed] = items.splice(index, 1);
+      pendingDiagramPhrases.delete(id);
       if (draft.content.kind === 'sequence' && draft.content.phrases && !items.some(item => item.label === removed.label)) delete draft.content.phrases[removed.label];
     }
     else if (action === 'diagram-up' || action === 'diagram-down') move(items, index, action === 'diagram-up' ? -1 : 1);

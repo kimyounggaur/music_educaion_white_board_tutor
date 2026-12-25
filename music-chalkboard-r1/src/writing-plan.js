@@ -150,6 +150,8 @@ export function writingSegments(scene, sp, durationOf) {
       // 획 자료가 없는 글자는 손 없이 글자 자체를 드러낸다(다른 속도와 같다)
       add({ type: "text", item, parts: [{ item, si: 0 }], dur: item.textDuration ?? 0.3, ink: item.ink, noHand: true, at: pen?.slice() ?? below([item.x, item.baseY]) });
       previous = null;
+    } else if (!item.strokes?.length) {
+      continue;
     } else if (item.type === "glyph") {
       item.strokes.forEach((stroke, si) => draw(item, [si], 0, strokeSeconds(stroke.len)));
     } else if (item.parallel || item.strokes.length === 1) {
@@ -159,6 +161,6 @@ export function writingSegments(scene, sp, durationOf) {
       item.strokes.forEach((stroke, si) => draw(item, [si], 0, strokeSeconds(stroke.len)));
     }
   }
-  if (scene.items[scene.items.length - 1].type !== "text") move("leave", pen, below(pen), penInk, sp.leave);
+  if (pen && scene.items[scene.items.length - 1].type !== "text") move("leave", pen, below(pen), penInk, sp.leave);
   return { segs, total: t };
 }

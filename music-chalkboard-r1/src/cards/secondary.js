@@ -1,8 +1,8 @@
 import { scaleInKey, majorScale, keySignatureAccidentals } from '../theory/scale.js';
 import { formatPitch, parsePitch, diatonicIndex, isStaffPitch } from '../theory/pitch.js';
-import { keyNameKo, letterNameKo, describeChord } from '../theory/korean.js';
+import { keyNameKo, letterNameKo } from '../theory/korean.js';
 import { describeInterval } from '../theory/interval.js';
-import { diatonicChord, classifyCadence } from '../theory/chord.js';
+import { diatonicChord, describeDiatonicChord, classifyCadence } from '../theory/chord.js';
 import { THEORY_POLICY } from '../theory/policy.js';
 import { chordColumn, emphasisGroups, finishSteps, labelGroups, listen, nameGroups, nearestChord, noteColumn, noteGroups, practiceCue, sceneDraft, staffGroups, step } from './common.js';
 
@@ -84,7 +84,7 @@ export function buildCadence({ key, kind, seventh }) {
   const first = diatonicChord(key, firstDegree, seventh ? 'seventh' : 'triad', 4, key.mode === 'minor' ? 'harmonic' : 'major');
   const second = nearestChord(first, diatonicChord(key, secondDegree, 'triad', 4, key.mode === 'minor' ? 'harmonic' : 'major'));
   const columns = [chordColumn(first, 0), chordColumn(second, 1)];
-  const descriptions = columns.map(c => describeChord(c, key));
+  const descriptions = columns.map(c => describeDiatonicChord(c.notes.map(n => n.pitch), key));
   const named = descriptions.map((d, i) => d.name || `${i ? secondDegree : firstDegree}도의 화음`);
   const classification = classifyCadence({ degree: firstDegree, kind: seventh ? 'seventh' : 'triad' }, { degree: secondDegree, kind: 'triad' });
   if ((typeof classification === 'string' ? classification : classification?.name) !== name) throw new Error('마침꼴의 계산 결과가 카드와 다릅니다.');
